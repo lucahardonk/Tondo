@@ -144,24 +144,17 @@ tondo_description ──► robot model (URDF) for RViz and TF
 GitHub doesn't play these inline: click to open or download.
 
 **Build**
-- [▶️ Cutting the frame on the CNC V3](media/frame_cutting_cncv3.mp4)
+- [▶️ Cutting the frame on the CNC V3](https://youtube.com/shorts/Pzi32CGhgRA?feature=share)
 - [▶️ Cutting the chassis on the CNC](media/chassis_cnc_cutting.mp4)
 - [▶️ Wheel motor test 1](media/wheel_motor_test_1.mp4)
-- [▶️ Wheel motor test 2](media/wheel_motor_test_2.mp4)
-- [▶️ Changing](media/changing.mp4)
+- [▶️ Charging](media/charging.mp4)
 
-**Driving**
+**Driving with Mapping and navigation**
 - [▶️ First drive test (FOC tuning)](media/first_drive_test_foc_tuning.mp4)
 - [▶️ Bench test with RViz](media/bench_test_rviz.mp4)
 - [▶️ Robot and RViz](media/rviz_and_robot.mp4)
 - [▶️ Driving in the bedroom](media/bedroom_drive.mp4)
-- [▶️ Driving in the garage 1](media/garage_drive_1.mp4)
-- [▶️ Driving in the garage 2](media/garage_drive_2.mp4)
 - [▶️ Driving down the hallway](media/hallway_drive_with_screen.mp4)
-- [▶️ Driving in the living room](media/living_room_drive.mp4)
-
-**Mapping and navigation**
-- [▶️ SLAM map on screen](media/slam_map_on_screen.mp4)
 - [▶️ Navigation map on screen](media/navigation_map_on_screen.mp4)
 
 <a id="authors"></a>
