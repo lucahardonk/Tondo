@@ -12,7 +12,7 @@ A two-layer differential-drive mobile robot, cut on my CNC, that I built to lear
 
 ![Tondo poster: the two-layer mobile robot with its screen, next to an indoor occupancy map in RViz](project_poster.png)
 
-▶️ [Watch Tondo driving down the hallway](media/hallway_drive_with_screen.mp4)
+▶️ [Watch Tondo driving down the hallway](https://www.youtube.com/shorts/NeaxA3WcWII?feature=share)
 
 ## 📚 Contents
 
