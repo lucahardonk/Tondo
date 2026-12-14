@@ -145,17 +145,16 @@ GitHub doesn't play these inline: click to open or download.
 
 **Build**
 - [▶️ Cutting the frame on the CNC V3](https://youtube.com/shorts/Pzi32CGhgRA?feature=share)
-- [▶️ Cutting the chassis on the CNC](media/chassis_cnc_cutting.mp4)
-- [▶️ Wheel motor test 1](media/wheel_motor_test_1.mp4)
-- [▶️ Charging](media/charging.mp4)
+- [▶️ Cutting the chassis on the CNC](https://youtube.com/shorts/NxjsbsmzPis?feature=share)
+- [▶️ Wheel motor test 1](https://youtube.com/shorts/FKgTNQgQhOo?feature=share)
+- [▶️ Charging](https://youtube.com/shorts/IpHYgK0Ef6g?feature=share)
 
 **Driving with Mapping and navigation**
-- [▶️ First drive test (FOC tuning)](media/first_drive_test_foc_tuning.mp4)
-- [▶️ Bench test with RViz](media/bench_test_rviz.mp4)
-- [▶️ Robot and RViz](media/rviz_and_robot.mp4)
-- [▶️ Driving in the bedroom](media/bedroom_drive.mp4)
-- [▶️ Driving down the hallway](media/hallway_drive_with_screen.mp4)
-- [▶️ Navigation map on screen](media/navigation_map_on_screen.mp4)
+- [▶️ First drive test (FOC tuning)](https://youtube.com/shorts/wOw1GvJQslw?feature=share)
+- [▶️ Bench test with RViz](https://youtube.com/shorts/ceys6g1wF9Q?feature=share)
+- [▶️ Driving in the bedroom](https://youtube.com/shorts/GK_djsgfPig)
+- [▶️ Driving down the hallway](https://youtube.com/shorts/NeaxA3WcWII?feature=share)
+- [▶️ Navigation map on screen](https://youtube.com/shorts/BUAy1aCnKlU?feature=share)
 
 <a id="authors"></a>
 ## 👤 Authors and Contributions
