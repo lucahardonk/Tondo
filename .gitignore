@@ -1,24 +1,31 @@
-cat << 'EOF' > .gitignore
-# ROS2 build artifacts
+# ROS 2 build artifacts
 build/
 install/
 log/
+.colcon/
+.deps/
 
 # Python
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
+.venv/
 .pytest_cache/
 .executable/
 
-# Docker
+# Docker / local configuration
+.env
+docker/.env
+*.override.yml
+*.override.yaml
 .docker_compose_data/
 
-# OS specific
+# Editors / OS
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
 
-# ROS2 specific hidden files
-.colcon/
-EOF
+# The template is tracked on purpose
+!.env.example

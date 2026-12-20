@@ -1,0 +1,126 @@
+# Tondo robot v3 — modular Docker Compose stack.
+#
+# Profiles: drive lidar kinect nav voice dev
+#   docker compose --profile drive --profile lidar up -d
+#   docker/tondo.sh up [profiles...] wraps the everyday commands.
+#
+# No service runs privileged. Hardware access is granted per service with
+# `devices` plus the host group ids resolved from .env (see .env.example).
+
+x-common: &x-common
+  network_mode: host
+  ipc: host
+  restart: unless-stopped
+  user: "${USER_UID:-1000}:${USER_GID:-1000}"
+  environment:
+    ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-0}"
+    RMW_IMPLEMENTATION: "${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+    CYCLONEDDS_URI: file:///etc/cyclonedds.xml
+
+services:
+  # --- drive ---------------------------------------------------------------
+  tondo_description:
+    <<: *x-common
+    profiles: [drive]
+    build:
+      context: ..
+      dockerfile: docker/base/Dockerfile
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 launch tondo_description display.launch.py
+
+  odrive:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+    group_add:
+      - "${PLUGDEV_GID:-46}"
+      - "${DIALOUT_GID:-20}"
+    command: ros2 run odrive_pkg odrive_vel_control_node
+
+  diff_drive:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 run diff_drive_bridge diff_drive_bridge
+
+  joystick:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - ${JOYSTICK_DEVICE:-/dev/input/js0}:/dev/input/js0
+    group_add:
+      - "${INPUT_GID:-105}"
+    command: ros2 launch joystick_pkg joystick_launch.py
+
+  # --- lidar ---------------------------------------------------------------
+  rplidar:
+    <<: *x-common
+    profiles: [lidar]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - ${RPLIDAR_DEVICE:-/dev/rplidar}:/dev/rplidar
+    group_add:
+      - "${DIALOUT_GID:-20}"
+    command: >-
+      ros2 run rplidar_ros rplidar_composition
+      --ros-args
+      -p serial_port:=/dev/rplidar
+      -p frame_id:=lidar_link
+      -p angle_compensate:=true
+      -p scan_mode:=Standard
+
+  # --- kinect (own image: libfreenect + PointCloud2 driver) ----------------
+  kinect:
+    <<: *x-common
+    profiles: [kinect]
+    build:
+      context: ..
+      dockerfile: docker/kinect/Dockerfile
+    image: tondo-kinect:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+      - /dev/snd:/dev/snd
+    group_add:
+      - "${PLUGDEV_GID:-46}"
+      - "${AUDIO_GID:-29}"
+      - "${VIDEO_GID:-44}"
+    command: ros2 launch tondo_kinect_v1 kinect_v1.launch.py
+
+  # --- navigation ----------------------------------------------------------
+  slam:
+    <<: *x-common
+    profiles: [nav]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 launch tondo_bringup slam.launch.py
+
+  nav2:
+    <<: *x-common
+    profiles: [nav]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 launch tondo_bringup nav2.launch.py
+
+  # --- voice ---------------------------------------------------------------
+  voice:
+    <<: *x-common
+    profiles: [voice]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - /dev/snd:/dev/snd
+    group_add:
+      - "${AUDIO_GID:-29}"
+    command: ["bash", "-c", "echo 'Voice service ready' && exec sleep infinity"]
+
+  # --- dev -----------------------------------------------------------------
+  dev:
+    <<: *x-common
+    profiles: [dev]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    restart: 'no'
+    stdin_open: true
+    tty: true
+    volumes:
+      - "../ros2_ws/src:/ros2_ws/src:rw"
+    command: ["bash"]
