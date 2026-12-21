@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""ROS 2 node for the Microsoft Kinect v1 (Xbox NUI) camera and motor.
+
+Publishes RGB + depth video with camera info, the tilt angle and the
+accelerometer vector; accepts tilt and LED commands. Every libfreenect call is
+guarded, so an unplugged camera or a missing libfreenect_sync only produces
+throttled warnings -- the node keeps running and recovers on its own.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from typing import Optional
+
+import rclpy
+from geometry_msgs.msg import Vector3Stamped
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import CameraInfo, Image
+from std_msgs.msg import Float32, String
+
+from tondo_kinect_v1.freenect_driver import (
+    DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+    FreenectDriverError,
+    FreenectSyncDriver,
+    build_camera_info_dict,
+    clamp_tilt_degrees,
+    parse_led_mode,
+)
+
+RGB_ENCODING = 'rgb8'
+DEPTH_ENCODING = '16UC1'
+RGB_ITEMSIZE = 3
+DEPTH_ITEMSIZE = 2
+
+
+def _assign_camera_info(msg: CameraInfo, info: dict) -> None:
+    msg.header.frame_id = info['frame_id']
+    msg.width = info['width']
+    msg.height = info['height']
+    msg.distortion_model = info['distortion_model']
+    msg.d = list(info['D'])
+    msg.k = list(info['K'])
+    msg.r = list(info['R'])
+    msg.p = list(info['P'])
+    msg.binning_x = info['binning_x']
+    msg.binning_y = info['binning_y']
+    roi = info['roi']
+    msg.roi.x_offset = roi['x_offset']
+    msg.roi.y_offset = roi['y_offset']
+    msg.roi.height = roi['height']
+    msg.roi.width = roi['width']
+    msg.roi.do_rectify = roi['do_rectify']
+
+
+class KinectV1Node(Node):
+    """Streams Kinect v1 RGB-D and drives the tilt motor / LED ring."""
+
+    def __init__(self) -> None:
+        super().__init__('kinect_v1_node')
+
+        self.declare_parameter('fps', 15.0)
+        self.declare_parameter('device_index', 0)
+        self.declare_parameter('rgb_frame_id', 'camera_link_optical')
+        self.declare_parameter('depth_frame_id', 'camera_link_optical')
+        self.declare_parameter('enable_rgb', True)
+        self.declare_parameter('enable_depth', True)
+        self.declare_parameter('enable_tilt_led', True)
+        self.declare_parameter('state_publish_rate', 10.0)
+
+        fps = float(self.get_parameter('fps').value)
+        if not math.isfinite(fps) or fps <= 0.0:
+            self.get_logger().warn('invalid fps %r, falling back to 15.0' % (fps,))
+            fps = 15.0
+        self._period = 1.0 / fps
+        self._rgb_frame_id = str(self.get_parameter('rgb_frame_id').value)
+        self._depth_frame_id = str(self.get_parameter('depth_frame_id').value)
+        self._enable_rgb = bool(self.get_parameter('enable_rgb').value)
+        self._enable_depth = bool(self.get_parameter('enable_depth').value)
+        self._enable_tilt_led = bool(self.get_parameter('enable_tilt_led').value)
+
+        state_rate = float(self.get_parameter('state_publish_rate').value)
+        self._state_period = 1.0 / state_rate if state_rate > 0.0 else 0.0
+
+        self._driver: Optional[FreenectSyncDriver] = None
+        self._streaming = False
+        self._last_state_mono = 0.0
+        self._lib_warned = False
+
+        self._rgb_pub = self.create_publisher(
+            Image, '/kinect/rgb/image_raw', qos_profile_sensor_data)
+        self._rgb_info_pub = self.create_publisher(
+            CameraInfo, '/kinect/rgb/camera_info', qos_profile_sensor_data)
+        self._depth_pub = self.create_publisher(
+            Image, '/kinect/depth/image_raw', qos_profile_sensor_data)
+        self._depth_info_pub = self.create_publisher(
+            CameraInfo, '/kinect/depth/camera_info', qos_profile_sensor_data)
+        self._tilt_pub = self.create_publisher(
+            Float32, '/kinect/tilt/state', qos_profile_sensor_data)
+        self._accel_pub = self.create_publisher(
+            Vector3Stamped, '/kinect/imu/accel', qos_profile_sensor_data)
+
+        if self._enable_tilt_led:
+            self.create_subscription(
+                Float32, '/kinect/tilt/cmd', self._on_tilt_cmd, 10)
+            self.create_subscription(
+                String, '/kinect/led/cmd', self._on_led_cmd, 10)
+
+        self.create_timer(self._period, self._on_timer)
+        self.get_logger().info(
+            'kinect_v1_node ready (rgb=%s depth=%s tilt_led=%s fps=%.1f)'
+            % (self._enable_rgb, self._enable_depth, self._enable_tilt_led, fps))
+
+    # ------------------------------------------------------------------ driver
+    def _ensure_driver(self) -> Optional[FreenectSyncDriver]:
+        """Return the driver, (re)loading libfreenect_sync if needed."""
+        if self._driver is not None:
+            return self._driver
+        try:
+            self._driver = FreenectSyncDriver(
+                device_index=int(self.get_parameter('device_index').value))
+        except (FreenectDriverError, OSError) as exc:
+            if not self._lib_warned:
+                self.get_logger().warn(
+                    'Kinect unavailable: %s -- retrying in the background' % (exc,),
+                    throttle_duration_sec=30.0)
+                self._lib_warned = True
+            return None
+        self._lib_warned = False
+        self.get_logger().info('libfreenect_sync loaded for device index %d'
+                               % self._driver.device_index)
+        return self._driver
+
+    def _note_lost(self, reason: str) -> None:
+        if self._streaming:
+            self.get_logger().warn('Kinect stream lost: %s' % (reason,))
+        self._streaming = False
+
+    # ------------------------------------------------------------------- video
+    def _publish_image(self, raw: bytes, pub, stamp, frame_id: str,
+                       encoding: str, itemsize: int) -> None:
+        msg = Image()
+        msg.header.frame_id = frame_id
+        msg.header.stamp = stamp
+        msg.height = DEFAULT_HEIGHT
+        msg.width = DEFAULT_WIDTH
+        msg.encoding = encoding
+        # libfreenect hands back little-endian buffers; ARM64 is little-endian
+        # too, so 16UC1 depth needs no byte swapping.
+        msg.is_bigendian = 0
+        msg.step = DEFAULT_WIDTH * itemsize
+        msg.data = raw
+        pub.publish(msg)
+
+    def _publish_camera_info(self, pub, width: int, height: int,
+                             frame_id: str, is_depth: bool, stamp) -> None:
+        msg = CameraInfo()
+        _assign_camera_info(
+            msg, build_camera_info_dict(width, height, frame_id, is_depth))
+        msg.header.stamp = stamp
+        pub.publish(msg)
+
+    def _on_timer(self) -> None:
+        driver = self._ensure_driver()
+        if driver is None:
+            return
+
+        ok = True
+        if self._enable_rgb:
+            ok &= self._publish_rgb(driver)
+        if self._enable_depth:
+            ok &= self._publish_depth(driver)
+
+        if ok and not self._streaming:
+            self.get_logger().info('Kinect streaming restored')
+        self._streaming = ok
+
+        self._publish_state(driver)
+
+    def _publish_rgb(self, driver: FreenectSyncDriver) -> bool:
+        try:
+            frame = driver.get_rgb()
+        except Exception as exc:  # ctypes errors on a yanked device
+            self._note_lost('RGB capture failed: %s' % (exc,))
+            return False
+        if frame is None:
+            self._note_lost('no RGB frame from libfreenect_sync')
+            return False
+        raw, _timestamp = frame
+        stamp = self.get_clock().now().to_msg()
+        self._publish_image(raw, self._rgb_pub, stamp, self._rgb_frame_id,
+                            RGB_ENCODING, RGB_ITEMSIZE)
+        self._publish_camera_info(self._rgb_info_pub, DEFAULT_WIDTH,
+                                  DEFAULT_HEIGHT, self._rgb_frame_id, False,
+                                  stamp)
+        return True
+
+    def _publish_depth(self, driver: FreenectSyncDriver) -> bool:
+        try:
+            frame = driver.get_depth()
+        except Exception as exc:
+            self._note_lost('depth capture failed: %s' % (exc,))
+            return False
+        if frame is None:
+            self._note_lost('no depth frame from libfreenect_sync')
+            return False
+        raw, _timestamp = frame
+        stamp = self.get_clock().now().to_msg()
+        self._publish_image(raw, self._depth_pub, stamp, self._depth_frame_id,
+                            DEPTH_ENCODING, DEPTH_ITEMSIZE)
+        self._publish_camera_info(self._depth_info_pub, DEFAULT_WIDTH,
+                                  DEFAULT_HEIGHT, self._depth_frame_id, True,
+                                  stamp)
+        return True
+
+    # ------------------------------------------------------------------- state
+    def _publish_state(self, driver: FreenectSyncDriver) -> None:
+        now = time.monotonic()
+        if self._state_period and (now - self._last_state_mono) < self._state_period:
+            return
+        self._last_state_mono = now
+        try:
+            state = driver.get_tilt_state()
+        except Exception as exc:
+            self._note_lost('tilt state failed: %s' % (exc,))
+            return
+        if state is None:
+            return
+        stamp = self.get_clock().now().to_msg()
+
+        angle = Float32()
+        angle.data = float(state.tilt_angle_degrees)
+        self._tilt_pub.publish(angle)
+
+        accel = Vector3Stamped()
+        accel.header.frame_id = self._rgb_frame_id
+        accel.header.stamp = stamp
+        accel.vector.x = float(state.accelerometer_x)
+        accel.vector.y = float(state.accelerometer_y)
+        accel.vector.z = float(state.accelerometer_z)
+        self._accel_pub.publish(accel)
+
+    # ------------------------------------------------------------------ cmd io
+    def _on_tilt_cmd(self, msg: Float32) -> None:
+        if not self._enable_tilt_led:
+            return
+        requested = clamp_tilt_degrees(msg.data)
+        raw = float(msg.data)
+        if math.isfinite(raw) and float(requested) != raw:
+            self.get_logger().warn(
+                'tilt command %+.1f deg clamped to %+d deg' % (raw, requested))
+        driver = self._ensure_driver()
+        if driver is None:
+            self.get_logger().warn(
+                'dropping tilt command, Kinect unavailable',
+                throttle_duration_sec=10.0)
+            return
+        try:
+            driver.set_tilt(requested)
+        except Exception as exc:
+            self._note_lost('tilt command failed: %s' % (exc,))
+            return
+        self.get_logger().info('tilt set to %+d deg' % (requested,))
+
+    def _on_led_cmd(self, msg: String) -> None:
+        if not self._enable_tilt_led:
+            return
+        try:
+            mode = parse_led_mode(msg.data)
+        except ValueError as exc:
+            self.get_logger().warn(str(exc))
+            return
+        driver = self._ensure_driver()
+        if driver is None:
+            self.get_logger().warn(
+                'dropping LED command, Kinect unavailable',
+                throttle_duration_sec=10.0)
+            return
+        try:
+            driver.set_led(mode)
+        except Exception as exc:
+            self._note_lost('LED command failed: %s' % (exc,))
+            return
+        self.get_logger().info('LED set to %s (%d)'
+                               % (msg.data.strip().lower(), mode))
+
+    # ---------------------------------------------------------------- teardown
+    def destroy_node(self) -> bool:
+        driver = self._driver
+        if driver is not None:
+            try:
+                driver.stop()
+            except Exception as exc:
+                self.get_logger().warn('freenect_sync_stop failed: %s' % (exc,))
+            self._driver = None
+        return super().destroy_node()
+
+
+def main(args=None) -> None:
+    rclpy.init(args=args)
+    node = KinectV1Node()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
