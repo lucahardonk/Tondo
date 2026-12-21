@@ -1,0 +1,21 @@
+# Tondo v3 — Microsoft Kinect v1 (Xbox NUI, 045e:02ae / 02b0 / 02ad).
+# The wildcard key lets one file configure both kinect_v1_node and
+# kinect_audio_doa_node; each node ignores the parameters it does not declare.
+/**:
+  ros__parameters:
+    # --- video / depth streaming ---
+    fps: 15.0
+    device_index: 0
+    rgb_frame_id: camera_link_optical
+    depth_frame_id: camera_link_optical
+    enable_rgb: true
+    enable_depth: true
+
+    # --- motor + LED (045e:02b0) ---
+    enable_tilt_led: true
+
+    # --- 4-mic linear array (045e:02ad) ---
+    audio_device_hint: Kinect
+    audio_sample_rate: 16000
+    audio_chunk_size: 2048
+    doa_min_energy: 0.005

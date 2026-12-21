@@ -1,11 +1,11 @@
-# Tondo
+# Tondo (v3 — Raspberry Pi 5 / ROS 2 Jazzy)
 
-A two-layer differential-drive mobile robot, cut on my CNC, that I built to learn ROS 2, Nav2 and SLAM with a 2D LiDAR.
+A two-layer differential-drive mobile robot, cut on my CNC, built to explore **ROS 2**, **SLAM**, **Nav2**, and onboard perception on a **Raspberry Pi 5 (ARM64)**.
 
 ![Type: Personal project](https://img.shields.io/badge/Type-Personal%20project-blue)
 ![Status: Working prototype](https://img.shields.io/badge/Status-Working%20prototype-orange)
 ![Category: Robotics](https://img.shields.io/badge/Category-Robotics-red)
-![ROS 2](https://img.shields.io/badge/ROS%202-22314E?logo=ros&logoColor=white)
+![ROS 2 Jazzy](https://img.shields.io/badge/ROS%202-Jazzy%20ARM64-22314E?logo=ros&logoColor=white)
 ![Nav2](https://img.shields.io/badge/Nav2-navigation-lightgrey)
 ![SLAM](https://img.shields.io/badge/SLAM-2D%20LiDAR-lightgrey)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
@@ -16,132 +16,179 @@ A two-layer differential-drive mobile robot, cut on my CNC, that I built to lear
 
 ## 📚 Contents
 
-- [Project Description](#project-description)
-- [How it works](#operation)
-- [Technology and engineering decisions](#technology)
-- [Project structure](#structure)
-- [File guide](#files)
-- [Project photos](#photos)
+- [Architecture Overview](#architecture)
+- [Quick Start (Raspberry Pi 5)](#quick-start)
+- [Docker Compose Profiles](#profiles)
+- [Microsoft Kinect v1 (ROS 2 Jazzy)](#kinect-v1)
+- [Hardware & USB IDs](#hardware)
+- [Repository Layout](#layout)
+- [Project Photos](#photos)
 - [Videos](#videos)
-- [Authors and contributions](#authors)
-- [Future work](#future)
+- [Authors and Contributions](#authors)
+- [Future Work](#future)
 
-<a id="project-description"></a>
-## 🎯 Project Description
+---
 
-I made Tondo to explore **mobile robots**, **Nav2** and, above all, to learn **ROS 2** and **SLAM**. Building and programming a mobile robot and doing SLAM with a 2D LiDAR is basic knowledge that every robotics engineer should be familiar with. I didn't just study it at university: I wanted hands-on experience, so I built one.
+<a id="architecture"></a>
+## ⚙️ Architecture Overview
 
-I used my [CNC V3](https://github.com/lucahardonk/CNC_V3) to cut a **two-layer robot**, inspired by the TurtleBot but way bigger.
-
-The project was first intended to learn ROS and SLAM. Later, when I learned Docker, I also made a **Docker version**: a stack with one container for each node that controls the robot. I also added **speakers** and a **3D camera**.
-
-The project was **very successful**: the navigation worked very well, even if sometimes the robot lost track of its position in the map. Overall I'm pretty happy with it, and it's a great development platform that I will keep expanding.
-
-<a id="operation"></a>
-## ⚙️ How It Works
-
-1. The **2D LiDAR** (RPLIDAR) scans the room around the robot.
-2. **SLAM** turns those scans into an **occupancy map** of the house, which I check live in **RViz**.
-3. **Nav2** uses the map to plan a path to a goal and sends velocity commands.
-4. The **differential-drive** layer turns those commands into wheel speeds for the **ODrive** motor controller, so the two driven wheels move the robot. It can also be driven by hand with a **joystick**.
-
-<a id="technology"></a>
-## 🛠️ Technology and Engineering Decisions
-
-| Technology or component | Role in this build | What I personally did |
-| --- | --- | --- |
-| CNC V3 | Cutting the two chassis layers | Designed and cut the two-layer chassis |
-| ROS 2 | Robot software framework | Wrote the packages for joystick, ODrive, diff-drive bridge and robot description |
-| RPLIDAR (2D LiDAR) | Laser scans for mapping and localization | Mounted it and ran it through the `rplidar_ros` driver |
-| SLAM + Nav2 | Mapping and autonomous navigation | Built maps of the house and navigated in them |
-| ODrive | Motor control for the driven wheels | Tuned the motors (FOC) and drove them from ROS 2 |
-| Docker Compose | One container per node | Wrote a Dockerfile per node and a compose stack |
-
-### 🔍 Engineering Spotlight: one container per node
-
-**Why I used it:** after the ROS and SLAM part worked, I learned Docker and wanted to apply it to a real robot.
-
-**Implementation:** [`docker/docker-compose.yml`](docker/docker-compose.yml) builds a shared base image, then separate containers for the **joystick**, the **RPLIDAR**, the **ODrive**, the **diff-drive** bridge and the **robot description**. The source in `ros2_ws/src` is mounted into the containers, and the joystick, LiDAR and ODrive containers get access to their devices.
-
-**A lesson from the map:** one of my first SLAM attempts produced a broken map because a TF was inverted (see the [photos](#photos)). After fixing the transforms, the map came out clean.
-
-<a id="structure"></a>
-## 🔧 Project Structure
+Tondo v3 upgrades the original stack to **ROS 2 Jazzy** on **Raspberry Pi 5 (ARM64)** using **CycloneDDS** (`rmw_cyclonedds_cpp`) and a modular **Docker Compose** layout with a shared base image (`tondo-base:jazzy`) plus a dedicated Kinect image (`tondo-kinect:jazzy`).
 
 ```
-Joystick ──► joystick_pkg ──┐
-                            ├──► diff_drive_bridge ──► odrive_pkg ──► ODrive ──► wheels
-Nav2 (goals) ───────────────┘
-RPLIDAR ──► rplidar_ros ──► SLAM / Nav2 (map + localization)
-tondo_description ──► robot model (URDF) for RViz and TF
+Joystick (/dev/input/js0) ──► joystick_pkg ──┐
+                                              ├──► diff_drive_bridge ──► odrive_pkg ──► ODrive v3.6 ──► wheels
+Nav2 (tondo_bringup) ─────────────────────────┘
+RPLIDAR (/dev/rplidar) ──► rplidar_ros ──► SLAM Toolbox / Nav2 (map + localization)
+Kinect v1 (045e:02ae/02b0/02ad) ──► tondo_kinect_v1 ──► RGB, Depth, Tilt, LED, 4-mic DOA
+tondo_description ──► URDF / xacro robot model & TF tree
 ```
 
-<a id="files"></a>
-## 📁 File Guide
+---
 
-| File or folder | Why open it? |
+<a id="quick-start"></a>
+## 🚀 Quick Start (Raspberry Pi 5)
+
+### 1. Provision the Raspberry Pi 5 host
+Run the idempotent host setup script (installs Docker Engine + Compose plugin, native ROS 2 Jazzy on Ubuntu 24.04 Noble if desired, user device groups, udev rules, and the `gspca_kinect` blacklist):
+
+```bash
+# Preview actions without modifying the system
+./host/setup_pi5.sh --dry-run
+
+# Apply setup (use --docker-only to skip native ROS 2 on Ubuntu 24.04)
+sudo ./host/setup_pi5.sh
+```
+
+Log out and back in (or run `newgrp docker`) so the new group memberships (`docker`, `video`, `audio`, `dialout`, `input`, `plugdev`) take effect.
+
+### 2. Configure environment
+```bash
+cp .env.example .env
+# Edit .env if your host GIDs or ROS_DOMAIN_ID differ (check with: getent group dialout input plugdev audio video)
+```
+
+### 3. Build and launch the stack
+```bash
+# Build base + Kinect images for the profiles you need
+./docker/tondo.sh build drive lidar kinect nav
+
+# Start default core stack (drive + lidar)
+./docker/tondo.sh up
+
+# Or start specific profiles (or 'all')
+./docker/tondo.sh up drive lidar kinect nav
+
+# Check running services / follow logs / stop
+./docker/tondo.sh ps
+./docker/tondo.sh logs
+./docker/tondo.sh down
+```
+
+---
+
+<a id="profiles"></a>
+## 🐳 Docker Compose Profiles
+
+Managed via `docker/compose.yaml` and `./docker/tondo.sh`:
+
+| Profile | Purpose |
 | --- | --- |
-| [`ros2_ws/src/`](ros2_ws/src) | My ROS 2 packages: `joystick_pkg`, `odrive_pkg`, `diff_drive_bridge`, `tondo_description` |
-| [`docker/`](docker) | One Dockerfile per node and the `docker-compose.yml` stack |
-| [`src/`](src) | Third-party packages used: `rplidar_ros`, `odrive_ros2_control`, `twist_mux` |
-| [`TondoDowngrade/`](TondoDowngrade) | A separate Docker setup with the `tondo_diffdrive` package |
-| [`old_files/3d_models/`](old_files/3d_models) | CAD parts, CNC files and printed mounts of the robot |
+| `drive` | `tondo_description`, `odrive_pkg`, `diff_drive_bridge`, `joystick_pkg` |
+| `lidar` | Slamtec RPLIDAR driver (`/dev/rplidar`) |
+| `kinect` | Custom `tondo_kinect_v1` container (`libfreenect` + PortAudio) |
+| `nav` | `tondo_bringup` SLAM Toolbox + Nav2 tuned for Raspberry Pi 5 |
+| `voice` | Audio / voice I/O container hook |
+| `dev` | Interactive ROS 2 Jazzy development shell with mounted `ros2_ws/src` |
+
+---
+
+<a id="kinect-v1"></a>
+## 🎥 Microsoft Kinect v1 (ROS 2 Jazzy)
+
+The custom `tondo_kinect_v1` package (`ros2_ws/src/tondo_kinect_v1/`) provides native ARM64 ROS 2 Jazzy support for the Xbox 360 Kinect v1 without legacy ROS 1 bridges:
+
+- **RGB & Depth streaming:** direct `ctypes` bindings to `libfreenect` (`kinect_v1_node`), publishing calibrated RGB/depth images and `CameraInfo`.
+- **Tilt motor & RGB LED ring:** ROS 2 topics to command the motorized tilt (`-30°..+30°`) and LED state.
+- **4-Mic Direction of Arrival (DOA):** `kinect_audio_doa_node` uses GCC-PHAT across the 4-microphone linear array (`16 kHz`) to estimate sound azimuth and confidence.
+- **Host requirement:** `host/modprobe/blacklist-kinect.conf` blacklists `gspca_kinect` so `libfreenect` can claim the USB camera interface cleanly.
+
+---
+
+<a id="hardware"></a>
+## 🛠️ Hardware & USB IDs
+
+| Component | Details / USB ID | Host Path / Group |
+| --- | --- | --- |
+| **Compute** | Raspberry Pi 5 (ARM64, Ubuntu 24.04 / Raspberry Pi OS) | — |
+| **Chassis** | Two-layer CNC-cut round differential-drive frame ([CNC V3](https://github.com/lucahardonk/CNC_V3)) | See `hardware/3d_models/` |
+| **Motor Controller** | ODrive v3.6 (FOC, USB `1209:0d32`) | `/dev/bus/usb`, `/dev/ttyACM*` (`plugdev`, `dialout`) |
+| **2D LiDAR** | Slamtec RPLIDAR (CP2102, USB `10c4:ea60`) | `/dev/rplidar` symlink (`dialout`) |
+| **3D Camera + Mic Array** | Microsoft Kinect v1 — Camera `045e:02ae`, Motor/LED `045e:02b0`, 4-Mic Audio `045e:02ad` | `/dev/bus/usb`, `/dev/snd` (`plugdev`, `audio`) |
+| **Teleop** | USB / Bluetooth Gamepad | `/dev/input/js0` (`input`) |
+
+ODrive calibration notes are preserved in [`docs/odrive_calibration.md`](docs/odrive_calibration.md).
+
+---
+
+<a id="layout"></a>
+## 📁 Repository Layout
+
+| Path | Description |
+| --- | --- |
+| [`docker/`](docker) | ARM64 ROS 2 Jazzy base & Kinect Dockerfiles, CycloneDDS config, `compose.yaml`, and `tondo.sh` CLI |
+| [`host/`](host) | Raspberry Pi 5 provisioning script (`setup_pi5.sh`), udev rules (`99-tondo.rules`), and Kinect modprobe blacklist |
+| [`ros2_ws/src/`](ros2_ws/src) | ROS 2 Jazzy packages: `tondo_description`, `odrive_pkg`, `diff_drive_bridge`, `joystick_pkg`, `tondo_bringup`, `tondo_kinect_v1` |
+| [`docs/`](docs) | Calibration and technical documentation (`odrive_calibration.md`) |
+| [`hardware/3d_models/`](hardware/3d_models) | SolidWorks, Fusion 360, DXF, CNC toolpaths, and printable STL mounts |
+| [`media/`](media) | Build, bench-test, RViz, and SLAM map photos |
+| [`gui_text_to_speech/`](gui_text_to_speech) | Text-to-speech GUI utility |
+| [`src/`](src) | Third-party reference packages |
+
+---
 
 <a id="photos"></a>
 ## 🖼️ Project Photos
 
 ![Cutting the chassis on the CNC V3 with the laptop sending the job](media/cnc_cutting_chassis.jpg)
-
 *Cutting the chassis on my CNC V3.*
 
 ![The bottom chassis layer with the two wheels, standing on the floor](media/base_chassis.jpg)
-
 *The bottom layer of the chassis with the two driven wheels.*
 
 ![A 3D-printed omniwheel next to a bag of screws](media/printed_omniwheel.jpg)
-
 *A 3D-printed omniwheel.*
 
 ![The RPLIDAR on the desk next to its box](media/rplidar.jpg)
-
 *The RPLIDAR 2D LiDAR.*
 
 ![Ceci wiring the robot at the desk](media/ceci_wiring.jpg)
-
 *Wiring session with Ceci.*
 
 ![The first layer with wheels on the desk, next to the PC](media/first_layer_with_wheels.jpg)
-
 *Early tests on the desk.*
 
 ![The robot on the desk next to the PC and monitor](media/bench_setup.jpg)
-
 *The robot on the bench next to the development PC.*
 
 ![Terminals running the ROS 2 nodes on two monitors](media/ros2_terminals.jpg)
-
 *Running the ROS 2 nodes.*
 
 ![LiDAR scan of the room shown in RViz](media/rviz_lidar_scan.jpg)
-
 *A LiDAR scan in RViz.*
 
 ![A broken SLAM map caused by an inverted TF](media/failed_slam_tf_inverted.jpg)
-
 *A failed SLAM map: the TF was inverted.*
 
 ![A clean occupancy map of the house in RViz](media/good_slam_map.jpg)
-
 *The map after the fix.*
 
 ![The complete robot with the screen on its mast](media/complete_robot_so_far.jpg)
-
 *The complete robot so far, with the screen on top.*
+
+---
 
 <a id="videos"></a>
 ## 🎬 Videos
-
-GitHub doesn't play these inline: click to open or download.
 
 **Build**
 - [▶️ Cutting the frame on the CNC V3](https://youtube.com/shorts/Pzi32CGhgRA?feature=share)
@@ -149,22 +196,24 @@ GitHub doesn't play these inline: click to open or download.
 - [▶️ Wheel motor test 1](https://youtube.com/shorts/FKgTNQgQhOo?feature=share)
 - [▶️ Charging](https://youtube.com/shorts/IpHYgK0Ef6g?feature=share)
 
-**Driving with Mapping and navigation**
+**Driving with Mapping and Navigation**
 - [▶️ First drive test (FOC tuning)](https://youtube.com/shorts/wOw1GvJQslw?feature=share)
 - [▶️ Bench test with RViz](https://youtube.com/shorts/ceys6g1wF9Q?feature=share)
 - [▶️ Driving in the bedroom](https://youtube.com/shorts/GK_djsgfPig)
 - [▶️ Driving down the hallway](https://youtube.com/shorts/NeaxA3WcWII?feature=share)
 - [▶️ Navigation map on screen](https://youtube.com/shorts/BUAy1aCnKlU?feature=share)
 
+---
+
 <a id="authors"></a>
 ## 👤 Authors and Contributions
 
-- **Luca Hardonk** designed, cut, built and programmed the robot.
-- My guide for this project was **Articulated Robotics**: their [step-by-step tutorial series](https://www.youtube.com/watch?v=OWeLUSzxMsw&list=PLunhqkrRNRhYAffV8JDiFOatQXuU-NnxT) is an awesome guide to both learning ROS and building differential-drive robots.
+- **Luca Hardonk** designed, cut, built, and programmed the robot.
+- Inspired by **Articulated Robotics** and their [ROS 2 differential-drive tutorial series](https://www.youtube.com/watch?v=OWeLUSzxMsw&list=PLunhqkrRNRhYAffV8JDiFOatQXuU-NnxT).
 
 <a id="future"></a>
 ## 🔭 Future Work
 
-- **Better mapping:** sometimes the robot lost track of the map. Maybe a **3D SLAM** would help.
-- **AI agent:** connect an AI agent so it goes around the house autonomously and talks, using the speakers and the 3D camera.
-- **Manipulation:** maybe later add **two arms** to do manipulation tasks around the house.
+- **3D SLAM & obstacle avoidance:** integrate Kinect v1 depth clouds with Nav2 costmaps.
+- **Onboard AI voice agent:** combine the 4-mic DOA array, speakers, and local/remote voice agent for autonomous room navigation and interaction.
+- **Manipulation:** add dual arms for household manipulation tasks.
