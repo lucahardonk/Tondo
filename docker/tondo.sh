@@ -65,17 +65,16 @@ build_images() {
   done
 
   echo "==> Building tondo-base:${TONDO_IMAGE_TAG:-jazzy}"
-  compose build \
+  compose --profile drive build \
     --build-arg "USER_UID=${USER_UID:-1000}" \
     --build-arg "USER_GID=${USER_GID:-1000}" \
-    --profile drive tondo_description
+    tondo_description
 
   if ((${#build_args[@]})); then
     echo "==> Building images for profiles: $*"
-    compose build \
+    compose "${build_args[@]}" build \
       --build-arg "USER_UID=${USER_UID:-1000}" \
-      --build-arg "USER_GID=${USER_GID:-1000}" \
-      "${build_args[@]}"
+      --build-arg "USER_GID=${USER_GID:-1000}"
   fi
 }
 
@@ -111,7 +110,7 @@ case "$action" in
   up)
     mapfile -t profiles < <(expand_profiles "$@")
     mapfile -t flags < <(profile_flags "${profiles[@]}")
-    compose up -d "${flags[@]}"
+    compose "${flags[@]}" up -d
     ;;
   down)
     compose down
@@ -125,7 +124,7 @@ case "$action" in
   config)
     mapfile -t profiles < <(expand_profiles "$@")
     mapfile -t flags < <(profile_flags "${profiles[@]}")
-    compose config "${flags[@]}"
+    compose "${flags[@]}" config
     ;;
   *)
     echo "tondo.sh: unknown command '$action'" >&2
