@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="tondo-title tondo-desc">
+  <title id="tondo-title">Tondo v3: LiDAR mapping and Nav2 navigation</title>
+  <desc id="tondo-desc">Stylized top-down view of Tondo, a two-layer differential-drive robot, on a 2D occupancy map. The robot rotates a 2D LiDAR sweep while a dashed Nav2-style path leads from a green start marker to a red goal flag between grey obstacle blocks.</desc>
+
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .sweep {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: tondo-spin 6s linear infinite;
+    }
+    .navpath { animation: tondo-dash 1.4s linear infinite; }
+    @keyframes tondo-spin { to { transform: rotate(360deg); } }
+    @keyframes tondo-dash { to { stroke-dashoffset: -36; } }
+    @media (prefers-reduced-motion: reduce) {
+      .sweep, .navpath { animation: none; }
+    }
+  </style>
+
+  <defs>
+    <pattern id="tondo-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 H 0 V 40" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Map background -->
+  <rect x="0" y="0" width="800" height="450" fill="#0f172a"/>
+  <rect x="0" y="0" width="800" height="450" fill="url(#tondo-grid)"/>
+
+  <!-- Obstacles -->
+  <g fill="#334155" stroke="#475569" stroke-width="1.5">
+    <rect x="90" y="110" width="150" height="70" rx="6"/>
+    <rect x="560" y="210" width="150" height="70" rx="6"/>
+    <rect x="90" y="280" width="120" height="90" rx="6"/>
+    <rect x="560" y="320" width="150" height="60" rx="6"/>
+  </g>
+
+  <!-- Nav2-style path -->
+  <polyline class="navpath" points="150,360 300,360 300,240 480,240 480,140 660,140"
+            fill="none" stroke="#2dd4bf" stroke-width="4" stroke-linecap="round"
+            stroke-linejoin="round" stroke-dasharray="12 8"/>
+
+  <!-- Start marker -->
+  <circle cx="150" cy="360" r="9" fill="#22c55e" stroke="#0f172a" stroke-width="2"/>
+  <text x="150" y="392" text-anchor="middle" font-size="13" fill="#94a3b8">start</text>
+
+  <!-- Goal flag -->
+  <line x1="660" y1="140" x2="660" y2="100" stroke="#f87171" stroke-width="3" stroke-linecap="round"/>
+  <path d="M 660 100 L 692 110 L 660 120 Z" fill="#f87171"/>
+  <circle cx="660" cy="140" r="5" fill="#f87171"/>
+  <text x="660" y="90" text-anchor="middle" font-size="13" fill="#94a3b8">goal</text>
+
+  <!-- Robot: two-layer differential drive (top-down) -->
+  <g>
+    <!-- Drive wheels -->
+    <rect x="326" y="213" width="14" height="54" rx="7" fill="#0b1220" stroke="#475569" stroke-width="1.5"/>
+    <rect x="440" y="213" width="14" height="54" rx="7" fill="#0b1220" stroke="#475569" stroke-width="1.5"/>
+    <!-- Bottom chassis layer -->
+    <rect x="340" y="205" width="100" height="70" rx="16" fill="#334155" stroke="#64748b" stroke-width="1.5"/>
+    <!-- Top layer -->
+    <rect x="352" y="215" width="76" height="50" rx="10" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+    <!-- LiDAR hub -->
+    <circle cx="390" cy="240" r="9" fill="#0ea5e9" stroke="#0f172a" stroke-width="1.5"/>
+  </g>
+
+  <!-- Rotating LiDAR sweep (static fallback: line at 0 degrees) -->
+  <g transform="translate(390,240)">
+    <g class="sweep">
+      <circle cx="0" cy="0" r="110" fill="none" stroke="none"/>
+      <path d="M 0 0 L 110 0 A 110 110 0 0 1 95.26 55 Z" fill="#22d3ee" opacity="0.15"/>
+      <line x1="0" y1="0" x2="110" y2="0" stroke="#22d3ee" stroke-width="2.5" opacity="0.9"/>
+    </g>
+  </g>
+
+  <!-- Labels -->
+  <text x="390" y="186" text-anchor="middle" font-size="13" fill="#cbd5e1">Tondo (two-layer differential drive)</text>
+  <text x="516" y="236" font-size="12" fill="#67e8f9">LiDAR sweep (RPLIDAR)</text>
+  <text x="372" y="204" text-anchor="end" font-size="12" fill="#94a3b8">drive wheels</text>
+  <text x="250" y="230" text-anchor="middle" font-size="12" fill="#5eead4">Nav2 path</text>
+  <text x="16" y="438" font-size="11" fill="#64748b">Tondo v3 — Raspberry Pi 5 / ROS 2 Jazzy / CycloneDDS / Nav2 (schematic, not to scale)</text>
+</svg>
