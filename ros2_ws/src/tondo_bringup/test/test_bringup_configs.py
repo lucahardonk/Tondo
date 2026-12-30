@@ -254,3 +254,8 @@ def test_nav2_cmd_vel_wiring_passes_through_collision_monitor():
     assert monitor['cmd_vel_out_topic'] == '/cmd_vel/nav'
     assert monitor['observation_sources'] == ['scan']
     assert monitor['scan']['topic'] == '/scan'
+
+
+def test_nav2_params_do_not_reload_builtin_bt_plugins():
+    params = _load_yaml('nav2_params.yaml')['bt_navigator']['ros__parameters']
+    assert params.get('plugin_lib_names', []) == []
