@@ -218,3 +218,11 @@ def test_nav2_launch_uses_jazzy_set_remap():
         source = handle.read()
     assert 'from launch_ros.actions import SetRemap' in source
     assert 'from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetRemap' not in source
+
+
+def test_nav2_params_use_jazzy_dwb_plugin_namespace():
+    path = os.path.join(SRC_ROOT, 'tondo_bringup', 'config', 'nav2_params.yaml')
+    with open(path, 'r') as handle:
+        source = handle.read()
+    assert 'plugin: dwb_core::DWBLocalPlanner' in source
+    assert 'plugin: dwb_local_planner::DWBLocalPlanner' not in source
