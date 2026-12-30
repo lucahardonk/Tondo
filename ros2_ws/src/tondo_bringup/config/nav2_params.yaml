@@ -162,14 +162,14 @@ controller_server:
       trans_stopped_velocity: 0.25
       short_circuit_trajectory_evaluation: true
       stateful: true
-      critics: [RotateToGoal, ObstacleFootprint, GoalAlign, PathAlign, PathDist, GoalDist, ObstacleDist]
+      critics: [RotateToGoal, ObstacleFootprint, GoalAlign, PathAlign, PathDist, GoalDist, BaseObstacle]
       GoalAlign.scale: 24.0
       GoalAlign.forward_point: 0.5
       PathAlign.scale: 24.0
       PathAlign.forward_point: 0.5
       PathDist.scale: 24.0
       GoalDist.scale: 24.0
-      ObstacleDist.scale: 32.0
+      BaseObstacle.scale: 32.0
       ObstacleFootprint.scale: 16.0
       RotateToGoal.scale: 24.0
       RotateToGoal.slowing_factor: 5.0
