@@ -33,7 +33,7 @@ def test_stable_device_configuration_is_present():
     if not os.path.isfile(os.path.join(REPO_ROOT, 'docker', 'compose.yaml')):
         pytest.skip('repository configuration is not mounted in the package image')
     compose = _read(REPO_ROOT, 'docker', 'compose.yaml')
-    rules = _read(REPO_ROOT, 'host', 'udev', '99-tondo.rules')
+    rules = _read(REPO_ROOT, 'udev', 'tondo.rules')
     env = _read(REPO_ROOT, '.env.example')
     expected = (
         'TONDO_LIDAR_DEVICE', 'TONDO_ODRIVE_DEVICE',
@@ -42,6 +42,6 @@ def test_stable_device_configuration_is_present():
     for name in expected:
         assert name in compose
         assert name in env
-    assert 'rplidar' in rules
-    assert 'odrive' in rules
+    assert 'tondo_lidar' in rules
+    assert 'tondo_odrive' in rules
     assert 'tondo_joystick' in rules

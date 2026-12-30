@@ -88,7 +88,7 @@ class DiffDriveBridge(Node):
 
     def publish_tf(self, current_time):
         transform = TransformStamped()
-        transform.header.stamp = current_time
+        transform.header.stamp = current_time.to_msg()
         transform.header.frame_id = self.odom_frame_id
         transform.child_frame_id = self.base_frame_id
         transform.transform.translation.x = self.odom_x
@@ -152,7 +152,7 @@ class DiffDriveBridge(Node):
         self.odom_theta += delta_theta
 
         joint_state = JointState()
-        joint_state.header.stamp = current_time
+        joint_state.header.stamp = current_time.to_msg()
         joint_state.header.frame_id = self.base_frame_id
         joint_state.name = ['base_left_wheel_joint', 'base_right_wheel_joint']
         joint_state.position = [
@@ -166,7 +166,7 @@ class DiffDriveBridge(Node):
         self.joint_state_pub.publish(joint_state)
 
         odom = Odometry()
-        odom.header.stamp = current_time
+        odom.header.stamp = current_time.to_msg()
         odom.header.frame_id = self.odom_frame_id
         odom.child_frame_id = self.base_frame_id
         odom.pose.pose.position.x = self.odom_x

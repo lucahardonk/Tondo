@@ -210,3 +210,11 @@ def test_description_launch_has_no_tf_remapping():
     assert '"/tf"' not in source
     assert 'enable_rviz' in source
     assert 'IfCondition(enable_rviz)' in source
+
+
+def test_nav2_launch_uses_jazzy_set_remap():
+    path = os.path.join(LAUNCH_DIR, 'nav2.launch.py')
+    with open(path, 'r') as handle:
+        source = handle.read()
+    assert 'from launch_ros.actions import SetRemap' in source
+    assert 'from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetRemap' not in source
