@@ -18,7 +18,7 @@ def test_robot_wires_navigation_through_mux_and_bridge():
     robot = _read(PKG_ROOT, 'launch', 'robot.launch.py')
     nav2 = _read(PKG_ROOT, 'launch', 'nav2.launch.py')
     assert 'twist_mux_node' in robot
-    assert "'/cmd_vel/nav'" in nav2
+    assert "'/cmd_vel_nav'" in nav2
     assert "'/diff_drive_controller/cmd_vel'" in robot
 
 

@@ -243,3 +243,14 @@ def test_nav2_params_do_not_load_removed_recovery_behavior():
         source = handle.read()
     assert 'behavior_plugins: [spin, backup, drive_on_heading, wait]' in source
     assert 'recovery:\n      plugin: nav2_recovery::RecoveryNode' not in source
+
+
+def test_nav2_cmd_vel_wiring_passes_through_collision_monitor():
+    with open(os.path.join(LAUNCH_DIR, 'nav2.launch.py'), 'r') as handle:
+        launch = handle.read()
+    assert "SetRemap(src='/cmd_vel', dst='/cmd_vel_nav')" in launch
+    monitor = _load_yaml('nav2_params.yaml')['collision_monitor']['ros__parameters']
+    assert monitor['cmd_vel_in_topic'] == '/cmd_vel_smoothed'
+    assert monitor['cmd_vel_out_topic'] == '/cmd_vel/nav'
+    assert monitor['observation_sources'] == ['scan']
+    assert monitor['scan']['topic'] == '/scan'

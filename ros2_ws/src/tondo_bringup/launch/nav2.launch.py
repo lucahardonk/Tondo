@@ -44,7 +44,7 @@ def generate_launch_description():
 
     # Keep autonomous commands away from the bridge's direct input.
     remaps = [
-        SetRemap(src='/cmd_vel', dst='/cmd_vel/nav'),
+        SetRemap(src='/cmd_vel', dst='/cmd_vel_nav'),
         SetRemap(src='/cmd_vel_unstamped', dst='/cmd_vel_unstamped/nav'),
     ]
     return LaunchDescription(declared_args + remaps + [navigation_launch])
