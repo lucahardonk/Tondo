@@ -1,59 +1,34 @@
 import os
 
-from ament_index_python.packages import get_package_share_path
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import Command, LaunchConfiguration
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
-
-
 def generate_launch_description():
-
-    urdf_path = os.path.join(
-        get_package_share_path('tondo_description'), 'urdf', 'tondo_urdf.urdf.xacro'
-    )
-
-    use_sim_time = LaunchConfiguration('use_sim_time')
-
-    declare_use_sim_time = DeclareLaunchArgument(
-        name='use_sim_time',
-        default_value='false',
-        description='Use simulation clock instead of system clock'
-    )
-
-    robot_description = ParameterValue(
-        Command(['xacro ', urdf_path]),
-        value_type=str
-    )
-
-    # No /tf remapping: robot_state_publisher must own the odom->base_link chain
-    # alongside the diff_drive_bridge odom->base_link broadcast.
-    robot_state_publisher_node = Node(
-        package='robot_state_publisher',
-        executable='robot_state_publisher',
-        output='screen',
-        parameters=[
-            {
-                'robot_description': robot_description,
-                'use_sim_time': use_sim_time,
-            }
-        ]
-    )
-
-    joint_state_publisher_node = Node(
-        package='joint_state_publisher',
-        executable='joint_state_publisher',
-        output='screen',
-        parameters=[
-            {
-                'use_sim_time': use_sim_time,
-            }
-        ]
-    )
+    package_share = get_package_share_directory('tondo_description')
+    model_path = os.path.join(package_share, 'urdf', 'tondo_urdf.urdf.xacro')
+    rviz_config = os.path.join(package_share, 'rviz', 'rviz_config.rviz')
+    enable_rviz = LaunchConfiguration('enable_rviz')
 
     return LaunchDescription([
-        declare_use_sim_time,
-        robot_state_publisher_node,
-        joint_state_publisher_node,
+        DeclareLaunchArgument('enable_rviz', default_value='false'),
+        Node(
+            package='robot_state_publisher', executable='robot_state_publisher',
+            name='robot_state_publisher', output='screen',
+            parameters=[{'robot_description': _robot_description(model_path)}],
+        ),
+        Node(
+            package='rviz2', executable='rviz2', name='rviz2',
+            arguments=['-d', rviz_config], condition=IfCondition(enable_rviz),
+            output='screen',
+        ),
     ])
+
+
+def _robot_description(model_path):
+    # robot_state_publisher accepts the xacro file through its launch
+    # integration in some distributions, but the XML form is portable.
+    import xacro
+    return xacro.process_file(model_path).toxml()

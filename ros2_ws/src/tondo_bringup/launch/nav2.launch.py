@@ -4,7 +4,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetRemap
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
@@ -41,4 +41,9 @@ def generate_launch_description():
         }.items()
     )
 
-    return LaunchDescription(declared_args + [navigation_launch])
+    # Keep autonomous commands away from the bridge's direct input.
+    remaps = [
+        SetRemap(src='/cmd_vel', dst='/cmd_vel/nav'),
+        SetRemap(src='/cmd_vel_unstamped', dst='/cmd_vel_unstamped/nav'),
+    ]
+    return LaunchDescription(declared_args + remaps + [navigation_launch])

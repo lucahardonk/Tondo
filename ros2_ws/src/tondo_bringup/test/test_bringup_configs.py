@@ -165,8 +165,10 @@ def test_tondo_description_package_declares_description_deps():
         os.path.join(SRC_ROOT, 'tondo_description', 'package.xml')
     ).getroot()
     deps = {dep.text for dep in list(root.findall('exec_depend')) + list(root.findall('depend'))}
-    for expected in ('xacro', 'robot_state_publisher', 'joint_state_publisher'):
+    for expected in ('xacro', 'robot_state_publisher', 'rviz2'):
         assert expected in deps
+    # The bridge publishes /joint_states; no second joint publisher is needed.
+    assert 'joint_state_publisher' not in deps
 
 
 def test_diff_drive_bridge_package_declares_tf_transformations():
@@ -206,4 +208,5 @@ def test_description_launch_has_no_tf_remapping():
         source = handle.read()
     assert "'/tf'" not in source
     assert '"/tf"' not in source
-    assert 'rviz2' not in source
+    assert 'enable_rviz' in source
+    assert 'IfCondition(enable_rviz)' in source

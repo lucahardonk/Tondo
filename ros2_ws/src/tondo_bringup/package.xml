@@ -11,6 +11,8 @@
 
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
   <exec_depend>tondo_description</exec_depend>
   <exec_depend>diff_drive_bridge</exec_depend>
   <exec_depend>odrive_pkg</exec_depend>

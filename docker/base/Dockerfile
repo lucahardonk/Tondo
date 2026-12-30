@@ -5,6 +5,8 @@
 # (docker/compose.yaml expresses this as context: .. / dockerfile: docker/base/Dockerfile)
 FROM ros:jazzy-ros-base
 
+SHELL ["/bin/bash", "-c"]
+
 ARG USER_UID=1000
 ARG USER_GID=1000
 ARG USERNAME=tondo
@@ -23,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ros-jazzy-slam-toolbox \
         ros-jazzy-navigation2 \
         ros-jazzy-nav2-bringup \
+        ros-jazzy-rviz2 \
         python3-colcon-common-extensions \
         python3-pip \
         python3-transforms3d \
@@ -80,7 +83,7 @@ RUN . /opt/ros/jazzy/setup.bash \
         --install-base /ros2_ws/install \
         --packages-ignore tondo_kinect_v1 \
         --parallel-workers 2 \
-        --event-handlers console-direct-
+        --event-handlers console_direct-
 
 RUN chown -R "${USER_UID}:${USER_GID}" /ros2_ws
 

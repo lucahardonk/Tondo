@@ -9,7 +9,7 @@ warned-about, retried condition rather than a crash.
 
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Optional
 
 import numpy as np
 import rclpy

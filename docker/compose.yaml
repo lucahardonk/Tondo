@@ -34,26 +34,44 @@ services:
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     devices:
       - /dev/bus/usb:/dev/bus/usb
+      - ${TONDO_ODRIVE_DEVICE:-/dev/tondo_odrive}:/dev/tondo_odrive
     group_add:
       - "${PLUGDEV_GID:-46}"
       - "${DIALOUT_GID:-20}"
-    command: ros2 run odrive_pkg odrive_vel_control_node
+    command: >-
+      ros2 run odrive_pkg odrive_vel_control_node --ros-args
+      -p device:=/dev/tondo_odrive
+      -p wheel_radius:=0.125
 
   diff_drive:
     <<: *x-common
     profiles: [drive]
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
-    command: ros2 run diff_drive_bridge diff_drive_bridge
+    command: >-
+      ros2 run diff_drive_bridge diff_drive_bridge --ros-args
+      -p wheel_radius:=0.125
+      -p wheel_separation:=0.42
+
+  twist_mux:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: >-
+      ros2 run tondo_bringup twist_mux_node --ros-args
+      -p joy_topic:=/cmd_vel/joy
+      -p nav_topic:=/cmd_vel/nav
+      -p output_topic:=/diff_drive_controller/cmd_vel
+      -p enable_topic:=/teleop/enable
 
   joystick:
     <<: *x-common
     profiles: [drive]
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     devices:
-      - ${JOYSTICK_DEVICE:-/dev/input/js0}:/dev/input/js0
+      - ${TONDO_JOYSTICK_DEVICE:-/dev/input/tondo_joystick}:/dev/input/tondo_joystick
     group_add:
       - "${INPUT_GID:-105}"
-    command: ros2 launch joystick_pkg joystick_launch.py
+    command: ros2 launch joystick_pkg joystick_launch.py joystick_device:=/dev/input/tondo_joystick
 
   # --- lidar ---------------------------------------------------------------
   rplidar:
@@ -61,13 +79,13 @@ services:
     profiles: [lidar]
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     devices:
-      - ${RPLIDAR_DEVICE:-/dev/rplidar}:/dev/rplidar
+      - ${TONDO_LIDAR_DEVICE:-/dev/tondo_lidar}:/dev/tondo_lidar
     group_add:
       - "${DIALOUT_GID:-20}"
     command: >-
       ros2 run rplidar_ros rplidar_composition
       --ros-args
-      -p serial_port:=/dev/rplidar
+      -p serial_port:=/dev/tondo_lidar
       -p frame_id:=lidar_link
       -p angle_compensate:=true
       -p scan_mode:=Standard
@@ -87,7 +105,7 @@ services:
       - "${PLUGDEV_GID:-46}"
       - "${AUDIO_GID:-29}"
       - "${VIDEO_GID:-44}"
-    command: ros2 launch tondo_kinect_v1 kinect_v1.launch.py
+    command: ros2 launch tondo_kinect_v1 kinect_v1.launch.py device_index:=${TONDO_KINECT_DEVICE_INDEX:-0}
 
   # --- navigation ----------------------------------------------------------
   slam:

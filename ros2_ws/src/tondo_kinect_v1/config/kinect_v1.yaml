@@ -10,6 +10,8 @@
     depth_frame_id: camera_link_optical
     enable_rgb: true
     enable_depth: true
+    enable_pointcloud: true
+    pointcloud_frame_id: camera_link_optical
 
     # --- motor + LED (045e:02b0) ---
     enable_tilt_led: true

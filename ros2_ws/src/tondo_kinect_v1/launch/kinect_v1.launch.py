@@ -29,6 +29,7 @@ def generate_launch_description() -> LaunchDescription:
     )
 
     params_file = LaunchConfiguration('params_file')
+    device_index = LaunchConfiguration('device_index')
     enable_rgb = LaunchConfiguration('enable_rgb')
     enable_depth = LaunchConfiguration('enable_depth')
     enable_tilt_led = LaunchConfiguration('enable_tilt_led')
@@ -39,6 +40,11 @@ def generate_launch_description() -> LaunchDescription:
             'params_file',
             default_value=default_params_file,
             description='Path to the Kinect v1 parameter YAML file.',
+        ),
+        DeclareLaunchArgument(
+            'device_index',
+            default_value='0',
+            description='libfreenect device index (USB interface order).',
         ),
         DeclareLaunchArgument(
             'enable_rgb',
@@ -71,6 +77,7 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[
             params_file,
             {
+                'device_index': device_index,
                 'enable_rgb': enable_rgb,
                 'enable_depth': enable_depth,
                 'enable_tilt_led': enable_tilt_led,

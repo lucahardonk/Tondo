@@ -25,4 +25,9 @@ setup(
     description='Modular bringup plus SLAM Toolbox and Nav2 configuration for Tondo.',
     license='Apache-2.0',
     tests_require=['pytest'],
+    entry_points={
+        'console_scripts': [
+            'twist_mux_node = tondo_bringup.twist_mux_node:main',
+        ],
+    },
 )

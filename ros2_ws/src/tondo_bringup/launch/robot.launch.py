@@ -1,118 +1,103 @@
-"""Modular bringup for Tondo: description + drive, with optional sensors.
+import os
 
-Hardware facts (kept in sync with diff_drive_bridge / odrive_pkg):
-  wheel_separation = 0.41, wheel_radius = 0.122, rotation_offset_x = 0.165
-  left_wheel/encoder/multiplier = 0.77, right_wheel/encoder/multiplier = 0.77
-"""
-
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import FindPackageShare, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    description_share = get_package_share_directory('tondo_description')
+    kinect_launch = PathJoinSubstitution([
+        FindPackageShare('tondo_kinect_v1'), 'launch', 'kinect_v1.launch.py',
+    ])
+    lidar_device = LaunchConfiguration('lidar_device')
+    odrive_device = LaunchConfiguration('odrive_device')
+    joystick_device = LaunchConfiguration('joystick_device')
+    kinect_device_index = LaunchConfiguration('kinect_device_index')
+    enable_kinect = LaunchConfiguration('enable_kinect')
+    enable_rviz = LaunchConfiguration('enable_rviz')
+    wheel_radius = LaunchConfiguration('wheel_radius')
+    wheel_separation = LaunchConfiguration('wheel_separation')
 
-    use_sim_time = LaunchConfiguration('use_sim_time')
-
-    declared_args = [
+    return LaunchDescription([
+        DeclareLaunchArgument('lidar_device', default_value='/dev/tondo_lidar'),
+        DeclareLaunchArgument('odrive_device', default_value='/dev/tondo_odrive'),
         DeclareLaunchArgument(
-            name='use_sim_time',
-            default_value='false',
-            description='Use simulation clock instead of system clock'
+            'joystick_device', default_value='/dev/input/tondo_joystick'
         ),
-        DeclareLaunchArgument(
-            name='enable_odrive',
-            default_value='true',
-            description='Start the ODrive velocity control node'
-        ),
-        DeclareLaunchArgument(
-            name='enable_joystick',
-            default_value='true',
-            description='Start the teleop joystick node'
-        ),
-        DeclareLaunchArgument(
-            name='enable_lidar',
-            default_value='true',
-            description='Start the RPLIDAR driver'
-        ),
-        DeclareLaunchArgument(
-            name='enable_kinect',
-            default_value='false',
-            description='Start the Kinect v1 driver (Module 3)'
-        ),
-    ]
+        DeclareLaunchArgument('kinect_device_index', default_value='0'),
+        DeclareLaunchArgument('enable_kinect', default_value='false'),
+        DeclareLaunchArgument('enable_rviz', default_value='false'),
+        DeclareLaunchArgument('wheel_radius', default_value='0.125'),
+        DeclareLaunchArgument('wheel_separation', default_value='0.42'),
 
-    # Always on: URDF/TF tree and the differential drive bridge.
-    description_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([
-                FindPackageShare('tondo_description'), 'launch', 'display.launch.py'
-            ])
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(description_share, 'launch', 'display.launch.py')
+            ),
+            launch_arguments={'enable_rviz': enable_rviz}.items(),
         ),
-        launch_arguments={'use_sim_time': use_sim_time}.items()
-    )
-
-    diff_drive_bridge_node = Node(
-        package='diff_drive_bridge',
-        executable='diff_drive_bridge',
-        name='diff_drive_bridge',
-        output='screen',
-        parameters=[{'use_sim_time': use_sim_time}]
-    )
-
-    odrive_node = Node(
-        package='odrive_pkg',
-        executable='odrive_vel_control_node',
-        name='odrive_vel_control_node',
-        output='screen',
-        parameters=[{'use_sim_time': use_sim_time}],
-        condition=IfCondition(LaunchConfiguration('enable_odrive'))
-    )
-
-    joystick_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([
-                FindPackageShare('joystick_pkg'), 'launch', 'joystick_launch.py'
-            ])
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory('joystick_pkg'),
+                    'launch', 'joystick_launch.py'
+                )
+            ),
+            launch_arguments={'joystick_device': joystick_device}.items(),
         ),
-        condition=IfCondition(LaunchConfiguration('enable_joystick'))
-    )
-
-    rplidar_node = Node(
-        package='rplidar_ros',
-        executable='rplidar_composition',
-        name='rplidar_composition',
-        output='screen',
-        parameters=[{
-            'serial_port': '/dev/rplidar',
-            'frame_id': 'lidar_link',
-            'angle_compensate': True,
-            'scan_mode': 'Standard',
-            'use_sim_time': use_sim_time,
-        }],
-        condition=IfCondition(LaunchConfiguration('enable_lidar'))
-    )
-
-    kinect_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            PathJoinSubstitution([
-                FindPackageShare('tondo_kinect_v1'), 'launch', 'kinect_v1.launch.py'
-            ])
+        Node(
+            package='diff_drive_bridge', executable='diff_drive_bridge',
+            name='diff_drive_bridge', output='screen',
+            parameters=[{
+                'wheel_radius': wheel_radius,
+                'wheel_separation': wheel_separation,
+                'odom_frame_id': 'odom',
+                'base_frame_id': 'base_footprint',
+                'command_timeout': 0.5,
+                'rate': 20.0,
+            }],
         ),
-        launch_arguments={'use_sim_time': use_sim_time}.items(),
-        condition=IfCondition(LaunchConfiguration('enable_kinect'))
-    )
-
-    return LaunchDescription(
-        declared_args + [
-            description_launch,
-            diff_drive_bridge_node,
-            odrive_node,
-            joystick_launch,
-            rplidar_node,
-            kinect_launch,
-        ]
-    )
+        Node(
+            package='odrive_pkg', executable='odrive_vel_control_node',
+            name='odrive_velocity_controller', output='screen',
+            parameters=[{
+                'device': odrive_device,
+                'wheel_radius': wheel_radius,
+                'max_wheel_velocity': 20.0,
+                'left_wheel/direction': 1.0,
+                'right_wheel/direction': 1.0,
+            }],
+        ),
+        Node(
+            package='rplidar_ros', executable='rplidar_publish_node',
+            name='rplidar_publisher', output='screen',
+            parameters=[{
+                'serial_port': lidar_device,
+                'frame_id': 'lidar_link',
+                'angle_compensate': True,
+            }],
+        ),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(kinect_launch),
+            launch_arguments={'device_index': kinect_device_index}.items(),
+            condition=IfCondition(enable_kinect),
+        ),
+        Node(
+            package='tondo_bringup', executable='twist_mux_node',
+            name='twist_mux', output='screen',
+            parameters=[{
+                'joy_topic': '/cmd_vel/joy',
+                'nav_topic': '/cmd_vel/nav',
+                'output_topic': '/diff_drive_controller/cmd_vel',
+                'enable_topic': '/teleop/enable',
+                'timeout': 0.5,
+                'rate': 20.0,
+            }],
+        ),
+    ])

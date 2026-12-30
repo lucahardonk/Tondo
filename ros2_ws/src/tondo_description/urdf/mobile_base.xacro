@@ -128,10 +128,11 @@
 
 
 
+    <!-- Standard tree: odom -> base_footprint -> base_link -> wheels. -->
     <joint name="base_joint" type="fixed">
-        <parent link="base_link" />
-        <child link="base_footprint" />
-        <origin xyz="0 0 -0.125" rpy="0 0 0" />
+        <parent link="base_footprint" />
+        <child link="base_link" />
+        <origin xyz="0 0 0.125" rpy="0 0 0" />
         <axis xyz="0 0 0" />
     </joint>
 
@@ -139,7 +140,7 @@
     <joint name="base_left_wheel_joint" type="continuous">
         <parent link="base_link" />
         <child link="left_wheel_link" />
-        <origin xyz="0.15 +0.21 0" rpy="0 0 0" />
+        <origin xyz="0.15 0.21 0" rpy="0 0 0" />
         <axis xyz="0 1 0" />
     </joint>
 

@@ -13,11 +13,12 @@ import math
 import time
 from typing import Optional
 
+import numpy as np
 import rclpy
 from geometry_msgs.msg import Vector3Stamped
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 from std_msgs.msg import Float32, String
 
 from tondo_kinect_v1.freenect_driver import (
@@ -29,6 +30,7 @@ from tondo_kinect_v1.freenect_driver import (
     clamp_tilt_degrees,
     parse_led_mode,
 )
+from tondo_kinect_v1.pointcloud import packed_rgb_float, rgbd_to_arrays
 
 RGB_ENCODING = 'rgb8'
 DEPTH_ENCODING = '16UC1'
@@ -69,6 +71,8 @@ class KinectV1Node(Node):
         self.declare_parameter('enable_depth', True)
         self.declare_parameter('enable_tilt_led', True)
         self.declare_parameter('state_publish_rate', 10.0)
+        self.declare_parameter('enable_pointcloud', True)
+        self.declare_parameter('pointcloud_frame_id', 'camera_link_optical')
 
         fps = float(self.get_parameter('fps').value)
         if not math.isfinite(fps) or fps <= 0.0:
@@ -80,6 +84,8 @@ class KinectV1Node(Node):
         self._enable_rgb = bool(self.get_parameter('enable_rgb').value)
         self._enable_depth = bool(self.get_parameter('enable_depth').value)
         self._enable_tilt_led = bool(self.get_parameter('enable_tilt_led').value)
+        self._enable_pointcloud = bool(self.get_parameter('enable_pointcloud').value)
+        self._pointcloud_frame_id = str(self.get_parameter('pointcloud_frame_id').value)
 
         state_rate = float(self.get_parameter('state_publish_rate').value)
         self._state_period = 1.0 / state_rate if state_rate > 0.0 else 0.0
@@ -88,6 +94,8 @@ class KinectV1Node(Node):
         self._streaming = False
         self._last_state_mono = 0.0
         self._lib_warned = False
+        self._last_rgb_frame = None
+        self._last_depth_frame = None
 
         self._rgb_pub = self.create_publisher(
             Image, '/kinect/rgb/image_raw', qos_profile_sensor_data)
@@ -101,6 +109,8 @@ class KinectV1Node(Node):
             Float32, '/kinect/tilt/state', qos_profile_sensor_data)
         self._accel_pub = self.create_publisher(
             Vector3Stamped, '/kinect/imu/accel', qos_profile_sensor_data)
+        self._pointcloud_pub = self.create_publisher(
+            PointCloud2, '/kinect/depth/points', qos_profile_sensor_data)
 
         if self._enable_tilt_led:
             self.create_subscription(
@@ -139,6 +149,42 @@ class KinectV1Node(Node):
         self._streaming = False
 
     # ------------------------------------------------------------------- video
+    def _publish_pointcloud(self) -> None:
+        """Publish a coloured XYZ+rgb cloud from the cached RGB-D pair."""
+        if self._last_rgb_frame is None or self._last_depth_frame is None:
+            return
+        try:
+            rgb_raw, _ = self._last_rgb_frame
+            depth_raw, depth_stamp = self._last_depth_frame
+            xyz, colors = rgbd_to_arrays(
+                rgb_raw, depth_raw, DEFAULT_WIDTH, DEFAULT_HEIGHT,
+            )
+            packed = packed_rgb_float(colors)
+            vertices = np.empty((xyz.shape[0], 4), dtype=np.float32)
+            vertices[:, :3] = xyz
+            vertices[:, 3] = packed
+            cloud = PointCloud2()
+            cloud.header.stamp = depth_stamp
+            cloud.header.frame_id = self._pointcloud_frame_id
+            cloud.height = 1
+            cloud.width = int(xyz.shape[0])
+            cloud.fields = [
+                PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+                PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+                PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+                PointField(name='rgb', offset=12, datatype=PointField.FLOAT32, count=1),
+            ]
+            cloud.is_bigendian = False
+            cloud.point_step = 16
+            cloud.row_step = cloud.point_step * cloud.width
+            cloud.data = vertices.tobytes()
+            cloud.is_dense = True
+            self._pointcloud_pub.publish(cloud)
+        except Exception as exc:
+            if not getattr(self, '_pointcloud_warned', False):
+                self.get_logger().warning(f'PointCloud2 publication failed: {exc}')
+                self._pointcloud_warned = True
+
     def _publish_image(self, raw: bytes, pub, stamp, frame_id: str,
                        encoding: str, itemsize: int) -> None:
         msg = Image()
@@ -167,6 +213,8 @@ class KinectV1Node(Node):
         if driver is None:
             return
 
+        self._last_rgb_frame = None
+        self._last_depth_frame = None
         ok = True
         if self._enable_rgb:
             ok &= self._publish_rgb(driver)
@@ -177,6 +225,8 @@ class KinectV1Node(Node):
             self.get_logger().info('Kinect streaming restored')
         self._streaming = ok
 
+        if self._enable_rgb and self._enable_depth and self._enable_pointcloud:
+            self._publish_pointcloud()
         self._publish_state(driver)
 
     def _publish_rgb(self, driver: FreenectSyncDriver) -> bool:
@@ -190,6 +240,7 @@ class KinectV1Node(Node):
             return False
         raw, _timestamp = frame
         stamp = self.get_clock().now().to_msg()
+        self._last_rgb_frame = (raw, stamp)
         self._publish_image(raw, self._rgb_pub, stamp, self._rgb_frame_id,
                             RGB_ENCODING, RGB_ITEMSIZE)
         self._publish_camera_info(self._rgb_info_pub, DEFAULT_WIDTH,
@@ -208,6 +259,7 @@ class KinectV1Node(Node):
             return False
         raw, _timestamp = frame
         stamp = self.get_clock().now().to_msg()
+        self._last_depth_frame = (raw, stamp)
         self._publish_image(raw, self._depth_pub, stamp, self._depth_frame_id,
                             DEPTH_ENCODING, DEPTH_ITEMSIZE)
         self._publish_camera_info(self._depth_info_pub, DEFAULT_WIDTH,

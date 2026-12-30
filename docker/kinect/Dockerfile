@@ -9,6 +9,8 @@
 ARG TONDO_IMAGE_TAG=jazzy
 FROM tondo-base:${TONDO_IMAGE_TAG}
 
+SHELL ["/bin/bash", "-c"]
+
 ARG USER_UID=1000
 ARG USER_GID=1000
 
@@ -45,7 +47,7 @@ RUN . /opt/ros/jazzy/setup.bash \
         --build-base /ros2_ws/build \
         --install-base /ros2_ws/install \
         --packages-select tondo_kinect_v1 \
-        --event-handlers console-direct- \
+        --event-handlers console_direct- \
     && . /ros2_ws/install/setup.sh \
     && python3 -c "import tondo_kinect_v1.doa_math, tondo_kinect_v1.freenect_driver"
 
