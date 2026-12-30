@@ -235,3 +235,11 @@ def test_nav2_params_use_jazzy_obstacle_critic():
     assert 'BaseObstacle' in source
     assert 'BaseObstacle.scale: 32.0' in source
     assert 'ObstacleDist' not in source
+
+
+def test_nav2_params_do_not_load_removed_recovery_behavior():
+    path = os.path.join(SRC_ROOT, 'tondo_bringup', 'config', 'nav2_params.yaml')
+    with open(path, 'r') as handle:
+        source = handle.read()
+    assert 'behavior_plugins: [spin, backup, drive_on_heading, wait]' in source
+    assert 'recovery:\n      plugin: nav2_recovery::RecoveryNode' not in source
