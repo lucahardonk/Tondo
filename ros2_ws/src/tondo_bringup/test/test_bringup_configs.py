@@ -259,3 +259,9 @@ def test_nav2_cmd_vel_wiring_passes_through_collision_monitor():
 def test_nav2_params_use_builtin_bt_plugins_by_default():
     params = _load_yaml('nav2_params.yaml')['bt_navigator']['ros__parameters']
     assert 'plugin_lib_names' not in params
+
+
+def test_nav2_params_configure_standard_docking_plugin():
+    params = _load_yaml('nav2_params.yaml')['docking_server']['ros__parameters']
+    assert params['dock_plugins'] == ['simple_charging_dock']
+    assert params['simple_charging_dock']['plugin'] == 'opennav_docking::SimpleChargingDock'
