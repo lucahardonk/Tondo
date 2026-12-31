@@ -284,11 +284,12 @@ class FreenectSyncDriver:
         func = getattr(self.lib, 'freenect_sync_get_tilt_state', None)
         if func is None:
             raise FreenectDriverError('libfreenect_sync is missing get_tilt_state')
-        state = ctypes.c_void_p()
-        rc = func(ctypes.pointer(state), self.device_index)
+        # argtypes is POINTER(POINTER(FreenectRawTiltState)): pass a typed pointer
+        state = ctypes.POINTER(FreenectRawTiltState)()
+        rc = func(ctypes.byref(state), self.device_index)
         if rc != 0 or not state:
             return None
-        raw = ctypes.cast(state, ctypes.POINTER(FreenectRawTiltState)).contents
+        raw = state.contents
         return TiltState(
             accelerometer_x=int(raw.accelerometer_x),
             accelerometer_y=int(raw.accelerometer_y),

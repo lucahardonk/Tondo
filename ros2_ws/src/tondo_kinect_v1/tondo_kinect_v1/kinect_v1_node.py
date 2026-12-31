@@ -10,6 +10,8 @@ throttled warnings -- the node keeps running and recovers on its own.
 from __future__ import annotations
 
 import math
+import os
+import threading
 import time
 from typing import Optional
 
@@ -119,6 +121,13 @@ class KinectV1Node(Node):
                 String, '/kinect/led/cmd', self._on_led_cmd, 10)
 
         self.create_timer(self._period, self._on_timer)
+        # Stall watchdog: libfreenect_sync blocks forever once the USB device
+        # is marked dead, so a separate thread exits the process and Docker
+        # (restart: unless-stopped) brings the container back up.
+        self._stall_timeout = float(
+            self.declare_parameter('stall_timeout', 5.0).value)
+        self._last_frame_time = time.monotonic() + 15.0  # startup grace
+        threading.Thread(target=self._stall_watchdog, daemon=True).start()
         self.get_logger().info(
             'kinect_v1_node ready (rgb=%s depth=%s tilt_led=%s fps=%.1f)'
             % (self._enable_rgb, self._enable_depth, self._enable_tilt_led, fps))
@@ -142,6 +151,18 @@ class KinectV1Node(Node):
         self.get_logger().info('libfreenect_sync loaded for device index %d'
                                % self._driver.device_index)
         return self._driver
+
+    def _stall_watchdog(self) -> None:
+        while True:
+            time.sleep(1.0)
+            if self._stall_timeout <= 0.0:
+                continue
+            idle = time.monotonic() - self._last_frame_time
+            if idle > self._stall_timeout:
+                self.get_logger().error(
+                    'no Kinect frames for %.1f s (USB lost?) -- exiting so '
+                    'the container restarts' % idle)
+                os._exit(1)
 
     def _note_lost(self, reason: str) -> None:
         if self._streaming:
@@ -224,6 +245,8 @@ class KinectV1Node(Node):
         if ok and not self._streaming:
             self.get_logger().info('Kinect streaming restored')
         self._streaming = ok
+        if ok:
+            self._last_frame_time = time.monotonic()
 
         if self._enable_rgb and self._enable_depth and self._enable_pointcloud:
             self._publish_pointcloud()

@@ -13,7 +13,7 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import Shutdown, DeclareLaunchArgument
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -71,6 +71,7 @@ def generate_launch_description() -> LaunchDescription:
     kinect_v1_node = Node(
         package=PACKAGE_NAME,
         executable='kinect_v1_node',
+        on_exit=Shutdown(),
         name='kinect_v1_node',
         output='screen',
         emulate_tty=True,
