@@ -60,8 +60,8 @@ class DiffDriveBridge(Node):
             Float32, '/right_wheel/encoder', self.right_encoder_callback, 10
         )
 
-        self.left_encoder = 0.0
-        self.right_encoder = 0.0
+        self.left_encoder = None  # None until the first encoder message
+        self.right_encoder = None
         self.last_left_encoder = 0.0
         self.last_right_encoder = 0.0
         self.last_time_encoders = None
@@ -118,6 +118,10 @@ class DiffDriveBridge(Node):
 
     def update_and_publish(self):
         current_time = self.get_clock().now()
+        if self.left_encoder is None or self.right_encoder is None:
+            # Wait for real encoder readings, otherwise the first delta is the
+            # whole accumulated ODrive count and odom jumps away from zero.
+            return
         if self.last_time_encoders is None:
             self.last_time_encoders = current_time
             self.last_left_encoder = self.left_encoder
