@@ -18,6 +18,7 @@ A two-layer differential-drive mobile robot, cut on my CNC, built to explore **R
 
 - [Architecture Overview](#architecture)
 - [Quick Start (Raspberry Pi 5)](#quick-start)
+- [Joystick drive demo: deploy and physical test](docs/joystick-drive-demo.md)
 - [Docker Compose Profiles](#profiles)
 - [Microsoft Kinect v1 (ROS 2 Jazzy)](#kinect-v1)
 - [Hardware & USB IDs](#hardware)
