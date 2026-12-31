@@ -40,7 +40,7 @@ services:
       - "${DIALOUT_GID:-20}"
     command: >-
       ros2 run odrive_pkg odrive_vel_control_node --ros-args
-      -p device:=/dev/tondo_odrive
+      -p device:=usb
       -p wheel_radius:=0.125
 
   diff_drive:

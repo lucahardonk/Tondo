@@ -1,5 +1,7 @@
 """ODrive velocity control and encoder telemetry for Tondo."""
 
+import logging
+
 import odrive
 from odrive.enums import (
     AXIS_STATE_CLOSED_LOOP_CONTROL,
@@ -20,7 +22,7 @@ from std_srvs.srv import Trigger
 class ODriveVelocityController(Node):
     def __init__(self):
         super().__init__('odrive_velocity_controller')
-        self.declare_parameter('device', '/dev/tondo_odrive')
+        self.declare_parameter('device', 'usb')
         self.declare_parameter('wheel_radius', 0.125)
         self.declare_parameter('max_wheel_velocity', 20.0)
         self.declare_parameter('counts_per_rev', DEFAULT_COUNTS_PER_REV)
@@ -59,7 +61,9 @@ class ODriveVelocityController(Node):
         if self.odrv is not None:
             return
         try:
-            self.odrv = odrive.find_any(path=self.device)
+            self.odrv = odrive.find_any(
+                path=self.device, printer=logging.getLogger(__name__)
+            )
             if self.odrv is None:
                 self.get_logger().warning('ODrive not found; retrying every 2 s')
                 return

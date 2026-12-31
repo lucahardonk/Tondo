@@ -1,0 +1,22 @@
+"""Regression tests for ODrive discovery configuration."""
+
+from pathlib import Path
+
+
+PACKAGE_ROOT = Path(__file__).parents[1]
+REPO_ROOT = PACKAGE_ROOT.parents[2]
+
+
+def test_odrive_node_uses_usb_and_compatible_logger():
+    source = (PACKAGE_ROOT / 'odrive_pkg' / 'odrive_vel_control_node.py').read_text()
+
+    assert 'import logging' in source
+    assert "self.declare_parameter('device', 'usb')" in source
+    assert 'path=self.device' in source
+    assert 'printer=logging.getLogger(__name__)' in source
+
+
+def test_drive_compose_selects_usb_discovery():
+    source = (REPO_ROOT / 'docker' / 'compose.yaml').read_text()
+
+    assert '-p device:=usb' in source
