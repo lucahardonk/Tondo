@@ -12,7 +12,8 @@ def test_odrive_node_uses_usb_and_odrive_054_discovery():
 
     assert "self.declare_parameter('device', 'usb')" in source
     assert 'path=self.device' in source
-    assert 'find_any(path=self.device, timeout=10)' in source
+    assert 'path=self.device, serial_number=self.serial_number, timeout=10' in source
+    assert 'watchdog_feed()' in source
     assert 'printer=logging.getLogger(__name__)' not in source
 
 
@@ -20,3 +21,4 @@ def test_drive_compose_selects_usb_discovery():
     source = (REPO_ROOT / 'docker' / 'compose.yaml').read_text()
 
     assert '-p device:=usb' in source
+    assert 'c 189:* rmw' in source

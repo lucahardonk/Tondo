@@ -29,3 +29,6 @@ Thumbs.db
 
 # The template is tracked on purpose
 !.env.example
+
+# Local backups
+*.bak-*
