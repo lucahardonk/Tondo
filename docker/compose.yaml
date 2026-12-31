@@ -67,11 +67,15 @@ services:
     <<: *x-common
     profiles: [drive]
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
-    devices:
-      - ${TONDO_JOYSTICK_DEVICE:-/dev/input/tondo_joystick}:/dev/input/tondo_joystick
+    # Mount all of /dev/input so SDL sees the controller (event*) and
+    # Bluetooth reconnects (new jsN/eventN numbers) keep working.
+    volumes:
+      - /dev/input:/dev/input
+    device_cgroup_rules:
+      - "c 13:* rmw"
     group_add:
       - "${INPUT_GID:-105}"
-    command: ros2 launch joystick_pkg joystick_launch.py joystick_device:=/dev/input/tondo_joystick
+    command: ros2 launch joystick_pkg joystick_launch.py
 
   # --- lidar ---------------------------------------------------------------
   rplidar:

@@ -20,7 +20,9 @@ def generate_launch_description():
         DeclareLaunchArgument('scale_angular', default_value='1.5'),
         Node(
             package='joy', executable='joy_node', name='joy_node',
-            parameters=[{'device_name': joystick_device, 'autorepeat_rate': 20.0}],
+            # Jazzy joy_node: device_name is the SDL joystick name, not a path.
+            # Empty name -> use device_id 0 (first joystick SDL sees in /dev/input).
+            parameters=[{'device_id': 0, 'device_name': '', 'autorepeat_rate': 20.0}],
             output='screen',
         ),
         Node(
