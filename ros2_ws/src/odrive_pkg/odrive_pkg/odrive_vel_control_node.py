@@ -61,16 +61,16 @@ class ODriveVelocityController(Node):
         if self.odrv is not None:
             return
         try:
-            self.odrv = odrive.find_any(
-                path=self.device, printer=logging.getLogger(__name__)
-            )
+            # odrive 0.5.4: no printer= argument; timeout so the node keeps retrying
+            self.odrv = odrive.find_any(path=self.device, timeout=10)
             if self.odrv is None:
                 self.get_logger().warning('ODrive not found; retrying every 2 s')
                 return
             for axis in (self.odrv.axis0, self.odrv.axis1):
-                axis.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
-                axis.controller.config.control_mode = CONTROL_MODE_VELOCITY_CONTROL
+                # zero velocity and velocity mode first, then enable the motors
                 axis.controller.input_vel = 0.0
+                axis.controller.config.control_mode = CONTROL_MODE_VELOCITY_CONTROL
+                axis.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
             self.get_logger().info('ODrive connected; both axes are in velocity mode')
         except Exception as exc:
             self.odrv = None

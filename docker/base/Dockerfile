@@ -36,19 +36,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         usbutils \
     && rm -rf /var/lib/apt/lists/*
 
-# odrive 0.5.1 declares Python <3.10 and its resolver wants to downgrade the
-# ROS-provided protobuf, so install it without dependency resolution. Its
-# runtime imports (fibre, pyusb, pyserial, aenum) are handled below. `import
-# odrive` itself is not smoke-tested here: odrive.utils wants matplotlib.
-RUN pip3 install --no-cache-dir --break-system-packages --no-deps \
-        odrive==0.5.1 \
-        fibre \
+# odrive 0.5.4 bundles its own native libfibre (USB), matching ODrive v3 fw 0.5.x.
+# The standalone pip "fibre" package is NOT installed: with odrive 0.5.1 it made
+# find_any() hang forever (fibre called logger.debug on a function).
+# --no-deps keeps the ROS-provided protobuf; runtime deps are listed explicitly.
+RUN pip3 install --no-cache-dir --break-system-packages --no-deps odrive==0.5.4 \
     && pip3 install --no-cache-dir --break-system-packages \
-        aenum \
+        aenum monotonic IntelHex requests \
     && (python3 -c "import serial" 2>/dev/null \
         || pip3 install --no-cache-dir --break-system-packages pyserial) \
-    && python3 -m pip show odrive fibre >/dev/null \
-    && python3 -c "import fibre"
+    && python3 -c "import odrive, odrive.enums; print('odrive', odrive.__version__)"
 
 # Ubuntu 24.04 ships a user and group already claiming 1000 ("ubuntu").
 # Release their login names and rename them to the Tondo identity instead of

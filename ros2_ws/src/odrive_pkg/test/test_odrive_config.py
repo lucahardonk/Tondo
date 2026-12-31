@@ -7,13 +7,13 @@ PACKAGE_ROOT = Path(__file__).parents[1]
 REPO_ROOT = PACKAGE_ROOT.parents[2]
 
 
-def test_odrive_node_uses_usb_and_compatible_logger():
+def test_odrive_node_uses_usb_and_odrive_054_discovery():
     source = (PACKAGE_ROOT / 'odrive_pkg' / 'odrive_vel_control_node.py').read_text()
 
-    assert 'import logging' in source
     assert "self.declare_parameter('device', 'usb')" in source
     assert 'path=self.device' in source
-    assert 'printer=logging.getLogger(__name__)' in source
+    assert 'find_any(path=self.device, timeout=10)' in source
+    assert 'printer=logging.getLogger(__name__)' not in source
 
 
 def test_drive_compose_selects_usb_discovery():
