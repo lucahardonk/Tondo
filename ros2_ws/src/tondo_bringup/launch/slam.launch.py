@@ -4,7 +4,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -25,15 +26,17 @@ def generate_launch_description():
         ),
     ]
 
-    slam_toolbox_node = Node(
-        package='slam_toolbox',
-        executable='async_slam_toolbox_node',
-        name='slam_toolbox',
-        output='screen',
-        parameters=[
-            slam_config,
-            {'use_sim_time': use_sim_time},
-        ]
+    # Jazzy slam_toolbox is a lifecycle node: reuse its own launch so it is
+    # configured and activated automatically (autostart).
+    slam_toolbox_launch = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(os.path.join(
+            get_package_share_directory('slam_toolbox'), 'launch',
+            'online_async_launch.py')),
+        launch_arguments={
+            'slam_params_file': slam_config,
+            'use_sim_time': use_sim_time,
+            'autostart': 'true',
+        }.items(),
     )
 
-    return LaunchDescription(declared_args + [slam_toolbox_node])
+    return LaunchDescription(declared_args + [slam_toolbox_launch])
