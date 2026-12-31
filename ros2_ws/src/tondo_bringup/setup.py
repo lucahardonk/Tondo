@@ -28,6 +28,7 @@ setup(
     entry_points={
         'console_scripts': [
             'twist_mux_node = tondo_bringup.twist_mux_node:main',
+            'scan_min_range_node = tondo_bringup.scan_min_range_node:main',
         ],
     },
 )
