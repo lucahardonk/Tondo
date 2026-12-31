@@ -20,7 +20,7 @@ def generate_launch_description():
         DeclareLaunchArgument('scale_angular', default_value='1.5'),
         Node(
             package='joy', executable='joy_node', name='joy_node',
-            parameters=[{'dev': joystick_device, 'autorepeat_rate': 20.0}],
+            parameters=[{'device_name': joystick_device, 'autorepeat_rate': 20.0}],
             output='screen',
         ),
         Node(
