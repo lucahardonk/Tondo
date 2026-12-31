@@ -15,6 +15,8 @@ import ctypes
 import math
 from typing import Any, Dict, NamedTuple, Optional, Sequence, Tuple
 
+from tondo_kinect_v1.tilt import tilt_degrees_from_raw
+
 # freenect_video_format
 FREENECT_VIDEO_RGB = 0
 # freenect_depth_format
@@ -61,7 +63,7 @@ class TiltState(NamedTuple):
     accelerometer_x: int
     accelerometer_y: int
     accelerometer_z: int
-    tilt_angle_degrees: float
+    tilt_angle_degrees: Optional[float]
     tilt_status: int
 
 
@@ -294,7 +296,7 @@ class FreenectSyncDriver:
             accelerometer_x=int(raw.accelerometer_x),
             accelerometer_y=int(raw.accelerometer_y),
             accelerometer_z=int(raw.accelerometer_z),
-            tilt_angle_degrees=float(raw.tilt_angle),
+            tilt_angle_degrees=tilt_degrees_from_raw(raw.tilt_angle),
             tilt_status=int(raw.tilt_status),
         )
 
