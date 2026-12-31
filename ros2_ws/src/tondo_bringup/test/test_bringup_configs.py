@@ -256,6 +256,6 @@ def test_nav2_cmd_vel_wiring_passes_through_collision_monitor():
     assert monitor['scan']['topic'] == '/scan'
 
 
-def test_nav2_params_do_not_reload_builtin_bt_plugins():
+def test_nav2_params_use_builtin_bt_plugins_by_default():
     params = _load_yaml('nav2_params.yaml')['bt_navigator']['ros__parameters']
-    assert params.get('plugin_lib_names', []) == []
+    assert 'plugin_lib_names' not in params

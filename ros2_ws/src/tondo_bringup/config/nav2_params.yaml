@@ -62,7 +62,6 @@ bt_navigator:
     default_nav_through_poses_bt_xml_filename: navigate_through_poses_w_replanning_and_recovery.xml
     bt_loop_duration: 10
     default_server_timeout: 20
-    plugin_lib_names: []
 
 bt_navigator_navigate_through_poses_rclcpp_node:
   ros__parameters:
