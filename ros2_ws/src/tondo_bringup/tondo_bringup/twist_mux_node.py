@@ -2,6 +2,7 @@
 
 import rclpy
 from geometry_msgs.msg import Twist
+from action_msgs.srv import CancelGoal
 from rclpy.node import Node
 from std_msgs.msg import Bool
 
@@ -17,6 +18,12 @@ class TwistMuxNode(Node):
         self.declare_parameter('enable_topic', '/teleop/enable')
         self.declare_parameter('timeout', 0.5)
         self.declare_parameter('rate', 20.0)
+        # Taking manual control (deadman pressed) cancels any running Nav2 goal,
+        # so releasing the deadman never resumes an old autonomous order.
+        self.declare_parameter('cancel_nav_on_manual', True)
+        self.declare_parameter(
+            'nav_actions', ['/navigate_to_pose', '/navigate_through_poses', '/follow_waypoints']
+        )
 
         timeout = self.get_parameter('timeout').value
         rate = self.get_parameter('rate').value
@@ -36,6 +43,11 @@ class TwistMuxNode(Node):
             Bool, self.get_parameter('enable_topic').value, self._enable_callback, 10
         )
         self.timer = self.create_timer(1.0 / rate, self._publish)
+        self._cancel_on_manual = bool(self.get_parameter('cancel_nav_on_manual').value)
+        self._cancel_clients = [
+            self.create_client(CancelGoal, f'{name}/_action/cancel_goal')
+            for name in self.get_parameter('nav_actions').value
+        ]
         self.get_logger().info(
             f'Velocity mux ready: manual={self.get_parameter("joy_topic").value}, '
             f'nav={self.get_parameter("nav_topic").value}, timeout={timeout}s'
@@ -54,7 +66,17 @@ class TwistMuxNode(Node):
     def _nav_callback(self, msg):
         self.logic.update_nav(self._command(msg), self._now())
 
+    def _cancel_nav_goals(self):
+        # Zero goal id and zero stamp: cancel every goal of that action server.
+        for client in self._cancel_clients:
+            if not client.service_is_ready():
+                continue
+            client.call_async(CancelGoal.Request())
+            self.get_logger().info(f'Manual takeover: cancel sent to {client.srv_name}')
+
     def _enable_callback(self, msg):
+        if msg.data and not self.logic.manual and self._cancel_on_manual:
+            self._cancel_nav_goals()
         self.logic.set_manual(msg.data)
         if not msg.data:
             # Do not let a stale manual command survive the release edge.
