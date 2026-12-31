@@ -32,3 +32,8 @@ Thumbs.db
 
 # Local backups
 *.bak-*
+
+# Large SLAM/RTAB-Map artefacts stay on the robot
+maps/*.posegraph
+maps/*.data
+maps/rtabmap/

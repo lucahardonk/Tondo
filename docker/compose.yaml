@@ -105,7 +105,14 @@ services:
       -p serial_port:=/dev/tondo_lidar
       -p frame_id:=lidar_link
       -p angle_compensate:=true
-      -p scan_mode:=Standard
+      -p scan_mode:=Sensitivity
+      -r scan:=/scan_raw
+
+  scan_filter:
+    <<: *x-common
+    profiles: [lidar]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 run tondo_bringup scan_min_range_node --ros-args -p min_range:=0.20
 
   # --- kinect (own image: libfreenect + PointCloud2 driver) ----------------
   kinect:
@@ -136,6 +143,17 @@ services:
     profiles: [nav]
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     command: ros2 launch tondo_bringup slam.launch.py
+
+  slam_localization:
+    <<: *x-common
+    profiles: [nav_loc]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    volumes:
+      - ../maps:/maps:ro
+    command: >-
+      ros2 launch slam_toolbox localization_launch.py
+      use_sim_time:=false
+      slam_params_file:=/ros2_ws/install/tondo_bringup/share/tondo_bringup/config/slam_localization.yaml
 
   nav2:
     <<: *x-common
