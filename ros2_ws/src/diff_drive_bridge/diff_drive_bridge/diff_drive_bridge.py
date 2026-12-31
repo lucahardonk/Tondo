@@ -26,6 +26,10 @@ class DiffDriveBridge(Node):
         self.declare_parameter('wheel_separation', 0.42)
         self.declare_parameter('odom_frame_id', 'odom')
         self.declare_parameter('base_frame_id', 'base_footprint')
+        # Position of base_frame_id along x relative to the wheel axle centre
+        # (the rotation centre). base_footprint sits at the chassis centre,
+        # 0.15 m behind the axle.
+        self.declare_parameter('base_offset_x', -0.15)
         self.declare_parameter('rate', 20.0)
         self.declare_parameter('command_timeout', 0.5)
 
@@ -33,6 +37,7 @@ class DiffDriveBridge(Node):
         self.wheel_separation = float(self.get_parameter('wheel_separation').value)
         self.odom_frame_id = self.get_parameter('odom_frame_id').value
         self.base_frame_id = self.get_parameter('base_frame_id').value
+        self.base_offset_x = float(self.get_parameter('base_offset_x').value)
         self.command_timeout = float(self.get_parameter('command_timeout').value)
         rate = float(self.get_parameter('rate').value)
         if self.wheel_radius <= 0 or self.wheel_separation <= 0 or rate <= 0:
@@ -91,8 +96,9 @@ class DiffDriveBridge(Node):
         transform.header.stamp = current_time.to_msg()
         transform.header.frame_id = self.odom_frame_id
         transform.child_frame_id = self.base_frame_id
-        transform.transform.translation.x = self.odom_x
-        transform.transform.translation.y = self.odom_y
+        bx, by = self._base_xy()
+        transform.transform.translation.x = bx
+        transform.transform.translation.y = by
         transform.transform.translation.z = 0.0
         quaternion = quaternion_from_euler(0.0, 0.0, self.odom_theta)
         transform.transform.rotation.x = quaternion[0]
@@ -100,6 +106,11 @@ class DiffDriveBridge(Node):
         transform.transform.rotation.z = quaternion[2]
         transform.transform.rotation.w = quaternion[3]
         self.tf_broadcaster.sendTransform(transform)
+
+    def _base_xy(self):
+        # Odometry integrates the axle centre; shift it to base_frame_id.
+        return (self.odom_x + self.base_offset_x * math.cos(self.odom_theta),
+                self.odom_y + self.base_offset_x * math.sin(self.odom_theta))
 
     def _stop_wheels(self):
         self.left_cmd_pub.publish(Float32(data=0.0))
@@ -169,8 +180,7 @@ class DiffDriveBridge(Node):
         odom.header.stamp = current_time.to_msg()
         odom.header.frame_id = self.odom_frame_id
         odom.child_frame_id = self.base_frame_id
-        odom.pose.pose.position.x = self.odom_x
-        odom.pose.pose.position.y = self.odom_y
+        odom.pose.pose.position.x, odom.pose.pose.position.y = self._base_xy()
         quaternion = quaternion_from_euler(0.0, 0.0, self.odom_theta)
         odom.pose.pose.orientation.x = quaternion[0]
         odom.pose.pose.orientation.y = quaternion[1]
@@ -178,6 +188,7 @@ class DiffDriveBridge(Node):
         odom.pose.pose.orientation.w = quaternion[3]
         odom.twist.twist.linear.x = distance_center / dt
         odom.twist.twist.angular.z = delta_theta / dt
+        odom.twist.twist.linear.y = self.base_offset_x * delta_theta / dt
         self.odom_pub.publish(odom)
         self.publish_tf(current_time)
 

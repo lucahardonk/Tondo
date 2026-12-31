@@ -19,7 +19,7 @@
                 <box size="${base_length} ${base_width} ${base_height}" />
             </geometry>
 
-            <origin xyz="0 0 ${base_height/2}" rpy="0 0 0"/>
+            <origin xyz="-0.15 0 ${base_height/2}" rpy="0 0 0"/>
             <material name="blue" />
         </visual>
 
@@ -27,7 +27,7 @@
             <geometry>
                 <box size="${base_length} ${base_width} ${base_height}" />
             </geometry>
-            <origin xyz="0 0 0.1" rpy="0 0 0"/>
+            <origin xyz="-0.15 0 0.1" rpy="0 0 0"/>
         </collision>
 
 
@@ -132,7 +132,7 @@
     <joint name="base_joint" type="fixed">
         <parent link="base_footprint" />
         <child link="base_link" />
-        <origin xyz="0 0 0.125" rpy="0 0 0" />
+        <origin xyz="0.15 0 0.125" rpy="0 0 0" />
         <axis xyz="0 0 0" />
     </joint>
 
@@ -140,14 +140,14 @@
     <joint name="base_left_wheel_joint" type="continuous">
         <parent link="base_link" />
         <child link="left_wheel_link" />
-        <origin xyz="0.15 0.21 0" rpy="0 0 0" />
+        <origin xyz="0 0.21 0" rpy="0 0 0" />
         <axis xyz="0 1 0" />
     </joint>
 
     <joint name="base_right_wheel_joint" type="continuous">
         <parent link="base_link" />
         <child link="right_wheel_link" />
-        <origin xyz="0.15 -0.21 0" rpy="0 0 0" />
+        <origin xyz="0 -0.21 0" rpy="0 0 0" />
         <axis xyz="0 1 0" />
     </joint>
 
@@ -155,7 +155,7 @@
     <joint name="base_foward_caster_joint" type="fixed">
         <parent link="base_link" />
         <child link="foward_caster" />
-        <origin xyz="0.15 0 -${wheel_radius/2}" rpy="0 0 0" />
+        <origin xyz="0 0 -${wheel_radius/2}" rpy="0 0 0" />
         <axis xyz="0 0 0" />
     </joint>
     -->
@@ -163,7 +163,7 @@
     <joint name="base_rear_caster_joint" type="fixed">
         <parent link="base_link" />
         <child link="rear_caster" />
-        <origin xyz="-0.15 0 -${wheel_radius/2}" rpy="0 0 0" />
+        <origin xyz="-0.30 0 -${wheel_radius/2}" rpy="0 0 0" />
         <axis xyz="0 0 0" />
     </joint>
 
