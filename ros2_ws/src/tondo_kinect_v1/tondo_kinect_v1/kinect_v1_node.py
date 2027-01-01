@@ -25,6 +25,7 @@ from typing import Optional
 import numpy as np
 import rclpy
 from geometry_msgs.msg import Vector3Stamped
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState, PointCloud2, PointField
@@ -618,8 +619,10 @@ class KinectV1Node(Node):
 def main(args=None) -> None:
     rclpy.init(args=args)
     node = KinectV1Node()
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:
