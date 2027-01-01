@@ -235,6 +235,8 @@ The custom `tondo_kinect_v1` package (`ros2_ws/src/tondo_kinect_v1/`) provides n
 | **Teleop** | USB / Bluetooth Gamepad | `/dev/input/js0` (`input`) |
 
 ODrive calibration notes are preserved in [`docs/odrive_calibration.md`](docs/odrive_calibration.md).
+Watchdog notes and the local mock-test command are in
+[`docs/odrive-watchdog.md`](docs/odrive-watchdog.md).
 
 Yahboom 10-axis IMU (CH340 USB `1a86:7523`): hardware, printed case, TF and driver usage are described in [`ros2_ws/src/tondo_imu/README.md`](ros2_ws/src/tondo_imu/README.md).
 

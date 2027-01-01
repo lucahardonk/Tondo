@@ -397,6 +397,9 @@ class ODriveVelocityController(Node):
             self._lost(exc)
 
     def stop(self):
+        self._wd_stop.set()
+        if self._wd_thread.is_alive():
+            self._wd_thread.join(timeout=0.2)
         if self.odrv is not None:
             try:
                 self.odrv.axis0.controller.input_vel = 0.0

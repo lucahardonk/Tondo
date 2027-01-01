@@ -47,7 +47,7 @@ services:
       ros2 run odrive_pkg odrive_vel_control_node --ros-args
       -p device:=usb:idVendor=0x1209,idProduct=0x0D32
       -p serial_number:=${TONDO_ODRIVE_SERIAL:-209139733631}
-      -p watchdog_timeout:=0.0
+      -p watchdog_timeout:=0.5
       -p counts_per_rev:=1.0
       -p max_wheel_velocity:=5.0
       -p status_log:=true
