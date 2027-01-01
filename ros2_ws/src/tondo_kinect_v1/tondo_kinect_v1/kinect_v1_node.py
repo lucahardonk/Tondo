@@ -20,7 +20,7 @@ import rclpy
 from geometry_msgs.msg import Vector3Stamped
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
+from sensor_msgs.msg import CameraInfo, Image, JointState, PointCloud2, PointField
 from std_msgs.msg import Float32, String
 
 from tondo_kinect_v1.freenect_driver import (
@@ -33,6 +33,12 @@ from tondo_kinect_v1.freenect_driver import (
     parse_led_mode,
 )
 from tondo_kinect_v1.pointcloud import packed_rgb_float, rgbd_to_arrays
+from tondo_kinect_v1.tilt import (
+    TILT_STATUS_MOVING,
+    TiltFeedbackFilter,
+    accelerometer_mks,
+    joint_angle_radians,
+)
 
 RGB_ENCODING = 'rgb8'
 DEPTH_ENCODING = '16UC1'
@@ -75,6 +81,12 @@ class KinectV1Node(Node):
         self.declare_parameter('state_publish_rate', 10.0)
         self.declare_parameter('enable_pointcloud', True)
         self.declare_parameter('pointcloud_frame_id', 'camera_link_optical')
+        self.declare_parameter('tilt_source', 'fused')
+        self.declare_parameter('tilt_filter_cutoff_hz', 2.0)
+        self.declare_parameter('tilt_accel_g_tolerance', 0.25)
+        self.declare_parameter('tilt_joint_name', 'base_camera_joint')
+        self.declare_parameter('tilt_joint_sign', -1.0)
+        self.declare_parameter('tilt_joint_limit', 0.55)
 
         fps = float(self.get_parameter('fps').value)
         if not math.isfinite(fps) or fps <= 0.0:
@@ -91,6 +103,29 @@ class KinectV1Node(Node):
 
         state_rate = float(self.get_parameter('state_publish_rate').value)
         self._state_period = 1.0 / state_rate if state_rate > 0.0 else 0.0
+
+        try:
+            self._tilt_filter = TiltFeedbackFilter(
+                source=str(self.get_parameter('tilt_source').value),
+                cutoff_hz=float(self.get_parameter('tilt_filter_cutoff_hz').value),
+                accel_g_tolerance=float(
+                    self.get_parameter('tilt_accel_g_tolerance').value),
+            )
+        except (TypeError, ValueError) as exc:
+            self.get_logger().warn(
+                'invalid tilt feedback parameters: %s; using defaults' % exc)
+            self._tilt_filter = TiltFeedbackFilter()
+        self._tilt_joint_name = str(self.get_parameter('tilt_joint_name').value)
+        if not self._tilt_joint_name:
+            self._tilt_joint_name = 'base_camera_joint'
+        self._tilt_joint_sign = float(self.get_parameter('tilt_joint_sign').value)
+        if self._tilt_joint_sign not in (-1.0, 1.0):
+            self.get_logger().warn('tilt_joint_sign must be -1 or 1; using -1')
+            self._tilt_joint_sign = -1.0
+        self._tilt_joint_limit = float(self.get_parameter('tilt_joint_limit').value)
+        if not math.isfinite(self._tilt_joint_limit) or self._tilt_joint_limit <= 0.0:
+            self.get_logger().warn('tilt_joint_limit must be positive; using 0.55')
+            self._tilt_joint_limit = 0.55
 
         self._driver: Optional[FreenectSyncDriver] = None
         self._streaming = False
@@ -111,6 +146,8 @@ class KinectV1Node(Node):
             Float32, '/kinect/tilt/state', qos_profile_sensor_data)
         self._accel_pub = self.create_publisher(
             Vector3Stamped, '/kinect/imu/accel', qos_profile_sensor_data)
+        self._joint_state_pub = self.create_publisher(
+            JointState, '/joint_states', 10)
         self._pointcloud_pub = self.create_publisher(
             PointCloud2, '/kinect/depth/points', qos_profile_sensor_data)
 
@@ -232,6 +269,7 @@ class KinectV1Node(Node):
     def _on_timer(self) -> None:
         driver = self._ensure_driver()
         if driver is None:
+            self._publish_state(None)
             return
 
         self._last_rgb_frame = None
@@ -291,23 +329,48 @@ class KinectV1Node(Node):
         return True
 
     # ------------------------------------------------------------------- state
-    def _publish_state(self, driver: FreenectSyncDriver) -> None:
+    def _publish_state(self, driver: Optional[FreenectSyncDriver]) -> None:
         now = time.monotonic()
         if self._state_period and (now - self._last_state_mono) < self._state_period:
             return
+        previous_state_mono = self._last_state_mono
         self._last_state_mono = now
+        stamp = self.get_clock().now().to_msg()
+        if driver is None:
+            self._tilt_filter.reset()
+            self._publish_joint_state(0.0, stamp)
+            return
         try:
             state = driver.get_tilt_state()
         except Exception as exc:
             self._note_lost('tilt state failed: %s' % (exc,))
+            self._tilt_filter.reset()
+            self._publish_joint_state(0.0, stamp)
             return
         if state is None:
+            self._tilt_filter.reset()
+            self._publish_joint_state(0.0, stamp)
             return
-        stamp = self.get_clock().now().to_msg()
 
-        angle = Float32()
-        angle.data = float(state.tilt_angle_degrees)
-        self._tilt_pub.publish(angle)
+        reported_angle = state.tilt_angle_degrees
+        motor_angle = None
+        if (reported_angle is not None
+                and not (state.tilt_status & TILT_STATUS_MOVING)):
+            motor_angle = reported_angle
+        accel_mks = accelerometer_mks(
+            state.accelerometer_x, state.accelerometer_y,
+            state.accelerometer_z)
+        dt = (now - previous_state_mono if previous_state_mono > 0.0
+              else self._state_period or 0.1)
+        tilt_degrees = self._tilt_filter.update(motor_angle, accel_mks, dt)
+        self._publish_joint_state(
+            joint_angle_radians(tilt_degrees, self._tilt_joint_sign,
+                                self._tilt_joint_limit), stamp)
+
+        if reported_angle is not None:
+            angle = Float32()
+            angle.data = float(reported_angle)
+            self._tilt_pub.publish(angle)
 
         accel = Vector3Stamped()
         accel.header.frame_id = self._rgb_frame_id
@@ -316,6 +379,14 @@ class KinectV1Node(Node):
         accel.vector.y = float(state.accelerometer_y)
         accel.vector.z = float(state.accelerometer_z)
         self._accel_pub.publish(accel)
+
+    def _publish_joint_state(self, position: float, stamp) -> None:
+        """Publish only the camera joint; wheel publishers own the others."""
+        msg = JointState()
+        msg.header.stamp = stamp
+        msg.name = [self._tilt_joint_name]
+        msg.position = [float(position)]
+        self._joint_state_pub.publish(msg)
 
     # ------------------------------------------------------------------ cmd io
     def _on_tilt_cmd(self, msg: Float32) -> None:
