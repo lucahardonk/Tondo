@@ -6,12 +6,12 @@
     # --- video / depth streaming ---
     fps: 15.0
     device_index: 0
-    rgb_frame_id: camera_link_optical
-    depth_frame_id: camera_link_optical
+    rgb_frame_id: camera_rgb_optical_frame
+    depth_frame_id: camera_depth_optical_frame
     enable_rgb: true
     enable_depth: true
     enable_pointcloud: true
-    pointcloud_frame_id: camera_link_optical
+    pointcloud_frame_id: camera_depth_optical_frame
 
     # --- motor + LED (045e:02b0) ---
     enable_tilt_led: true

@@ -1,0 +1,211 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Tondo mobile base v2: real plate outline (DXF) + printed mounts + 20x40 mast.
+       Properties in tondo_v2_properties.xacro. Link/joint names kept from mobile_base.xacro.
+       foward_caster removed (it was commented out and sat on the axle). -->
+
+  <link name="base_footprint"/>
+
+  <!-- Luca 2027-01-01: rear edge of the robot on the floor (= rear edge of the Nav2 footprint),
+       reference point for docking; computed together with base_footprint -->
+  <link name="base_rear_footprint"/>
+  <joint name="base_rear_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_rear_footprint"/>
+    <origin xyz="-0.40 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <!-- collision: Nav2 footprint box, x from +0.10 to -0.40, width 0.45, height = plates -->
+    <collision>
+      <origin xyz="-0.15 0 ${(lower_plate_bottom_z + upper_plate_top_z)/2}" rpy="0 0 0"/>
+      <geometry><box size="0.50 0.45 ${upper_plate_top_z - lower_plate_bottom_z}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="-0.15 0 0.05" rpy="0 0 0"/>
+      <mass value="3.0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.08" iyz="0" izz="0.10"/>
+    </inertial>
+  </link>
+
+  <!-- robot_center (Luca 2027-01-01): centre of the robot = plate centre on the TOP face of the lower plate,
+       i.e. on the 20x40 mast axis. All chassis geometry and sensors are defined from here. -->
+  <link name="robot_center">
+    <!-- lower plate: mesh bottom at z=0, DXF origin at mesh origin -->
+    <visual>
+      <origin xyz="${plate_origin_dx - rc_x} ${plate_origin_dy - rc_y} ${lower_plate_bottom_z - rc_z}" rpy="0 0 ${plate_yaw}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/chassis_plate.stl" scale="1 1 ${plate_scale_z}"/></geometry>
+      <material name="white_plate"/>
+    </visual>
+    <!-- upper plate: chassis_plate_upper.stl adds a 42x22 mm cutout at the plate centre -->
+    <visual>
+      <origin xyz="${plate_origin_dx - rc_x} ${plate_origin_dy - rc_y} ${upper_plate_bottom_z - rc_z}" rpy="0 0 ${plate_yaw}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/chassis_plate_upper.stl" scale="1 1 ${plate_scale_z}"/></geometry>
+      <material name="white_plate"/>
+    </visual>
+
+    <!-- wheel motor mounts, left and right (mirrored), GUESS placement -->
+    <visual>
+      <origin xyz="${wheel_mount_x - rc_x} ${wheel_mount_y - rc_y} ${wheel_mount_z - rc_z}" rpy="0 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/attacco_ruota_bottom.stl"/></geometry>
+      <material name="printed_black"/>
+    </visual>
+    <visual>
+      <origin xyz="${wheel_mount_x - rc_x} ${-wheel_mount_y - 0.040 - rc_y} ${wheel_mount_z - rc_z}" rpy="0 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/attacco_ruota_bottom.stl"/></geometry>
+      <material name="printed_black"/>
+    </visual>
+    <!-- clamp caps (attacco_ruota_top) between the bottom pieces and the lower plate -->
+    <visual>
+      <origin xyz="${wheel_mount_x - rc_x} ${wheel_mount_y - rc_y} ${wheel_mount_z + wheel_mount_bottom_h - rc_z}" rpy="0 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/attacco_ruota_top.stl"/></geometry>
+      <material name="printed_black"/>
+    </visual>
+    <visual>
+      <origin xyz="${wheel_mount_x - rc_x} ${-wheel_mount_y - 0.040 - rc_y} ${wheel_mount_z + wheel_mount_bottom_h - rc_z}" rpy="0 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/attacco_ruota_top.stl"/></geometry>
+      <material name="printed_black"/>
+    </visual>
+
+    <!-- 20x40 mast, 1 m, base at mast_base_z -->
+    <visual>
+      <origin xyz="${mast_x - rc_x} ${mast_y - rc_y} ${mast_base_z - rc_z}" rpy="0 0 ${mast_yaw}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/estruso_20x40_1m.stl" scale="1 1 ${mast_scale_z}"/></geometry>
+      <material name="black"/>
+    </visual>
+    <!-- extrusion holder: mesh +x is the profile axis -> rotate pitch -90deg so it points up.
+         mesh flange occupies x 0..10 mm, so after rotation the flange is z -10..0 below the profile start.
+         Flange bottom and mast bottom sit on the lower plate: origin z = mast_base_z. -->
+    <visual>
+      <origin xyz="${mast_x - rc_x} ${mast_y - rc_y} ${mast_base_z - rc_z}" rpy="0 ${-pi/2} ${mast_yaw}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/porta_estruso_20x40_holder.stl"/></geometry>
+      <material name="printed_white"/>
+    </visual>
+    <!-- second identical holder on top of the UPPER plate (Luca): mast passes through it -->
+    <visual>
+      <origin xyz="${mast_x - rc_x} ${mast_y - rc_y} ${upper_plate_top_z - rc_z}" rpy="0 ${-pi/2} ${mast_yaw}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/porta_estruso_20x40_holder.stl"/></geometry>
+      <material name="printed_white"/>
+    </visual>
+
+    <!-- lidar mount: forked end points backward and straddles the two 40 mm side faces of the mast.
+         Rotation 180 deg about Z; fork centre is mesh (140, 32) mm. -->
+    <visual>
+      <origin xyz="${mast_x + 0.140 - rc_x} ${mast_y + 0.032 - rc_y} ${lidar_mount_z - rc_z}" rpy="0 0 ${pi}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/porta_laser_tondo.stl"/></geometry>
+      <material name="printed_white"/>
+    </visual>
+
+
+    <!-- monitor adapter: Luca's porta_monitor_tondo.STL -->
+    <visual name="monitor_adapter">
+      <origin xyz="${mast_x + 0.086750 - rc_x} ${mast_y + 0.052500 - rc_y} ${monitor_clamp_z - 0.028600 - rc_z}" rpy="2.094395 0.000000 -1.570796"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/porta_monitor_tondo.stl"/></geometry>
+      <material name="printed_white"/>
+    </visual>
+
+    <visual name="monitor">
+      <origin xyz="${mast_x + 0.073580 - rc_x} ${mast_y + 0.000000 - rc_y} ${monitor_clamp_z + 0.004211 - rc_z}" rpy="0.000000 -0.523599 0.000000"/>
+      <geometry><box size="${monitor_thickness} ${monitor_width} ${monitor_height}"/></geometry>
+      <material name="black"/>
+    </visual>
+
+    <visual name="monitor_screen">
+      <origin xyz="${mast_x + 0.078343 - rc_x} ${mast_y + 0.000000 - rc_y} ${monitor_clamp_z + 0.006961 - rc_z}" rpy="0.000000 -0.523599 0.000000"/>
+      <geometry><box size="0.001 0.220 0.140"/></geometry>
+      <material name="monitor_screen"/>
+    </visual>
+
+    <visual name="lidar_standoff_1">
+      <origin xyz="${lidar_x - 0.025000 - rc_x} ${lidar_y - 0.025000 - rc_y} ${lidar_mount_z + 0.061500 - rc_z}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="${lidar_standoff}"/></geometry>
+      <material name="black"/>
+    </visual>
+
+    <visual name="lidar_standoff_2">
+      <origin xyz="${lidar_x - 0.025000 - rc_x} ${lidar_y + 0.025000 - rc_y} ${lidar_mount_z + 0.061500 - rc_z}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="${lidar_standoff}"/></geometry>
+      <material name="black"/>
+    </visual>
+
+    <visual name="lidar_standoff_3">
+      <origin xyz="${lidar_x + 0.025000 - rc_x} ${lidar_y - 0.025000 - rc_y} ${lidar_mount_z + 0.061500 - rc_z}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="${lidar_standoff}"/></geometry>
+      <material name="black"/>
+    </visual>
+
+    <visual name="lidar_standoff_4">
+      <origin xyz="${lidar_x + 0.025000 - rc_x} ${lidar_y + 0.025000 - rc_y} ${lidar_mount_z + 0.061500 - rc_z}" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.003" length="${lidar_standoff}"/></geometry>
+      <material name="black"/>
+    </visual>
+
+    <!-- Intel NUC (representative only): lying on the upper plate, right of the lidar mount, ports forward.
+         Mesh frame: X width, Y up, Z towards the front ports (docs/models/intel_nuc.step, simplified to STL). -->
+    <visual name="intel_nuc">
+      <origin xyz="0.0835 -0.096 ${upper_plate_top_z - rc_z + 0.0215}" rpy="${pi/2} 0 ${pi/2}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/intel_nuc.stl"/></geometry>
+      <material name="nuc_dark"><color rgba="0.15 0.15 0.17 1"/></material>
+    </visual>
+
+  </link>
+  <joint name="robot_center_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="robot_center"/>
+    <origin xyz="${rc_x} ${rc_y} ${rc_z}" rpy="0 0 0"/>
+  </joint>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_radius}" rpy="0 0 0"/>
+  </joint>
+
+  <xacro:macro name="wheel" params="side sign">
+    <link name="${side}_wheel_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <mass value="1"/>
+        <inertia ixx="0.003" ixy="0" ixz="0" iyy="0.005" iyz="0" izz="0.003"/>
+      </inertial>
+    </link>
+    <joint name="base_${side}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${side}_wheel_link"/>
+      <origin xyz="0 ${sign * wheel_separation_half} 0" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+  </xacro:macro>
+  <xacro:wheel side="left" sign="1"/>
+  <xacro:wheel side="right" sign="-1"/>
+
+  <link name="rear_caster">
+    <visual>
+      <geometry><sphere radius="${caster_radius}"/></geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <geometry><sphere radius="${caster_radius}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.5"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="base_rear_caster_joint" type="fixed">
+    <!-- Luca 2027-01-01: caster referenced to robot_center (mounted under the lower plate);
+         z computed so the sphere is tangent to the floor (base_footprint z=0) -->
+    <parent link="robot_center"/>
+    <child link="rear_caster"/>
+    <origin xyz="${rear_caster_x - rc_x} 0 ${caster_radius - (wheel_radius + rc_z)}" rpy="0 0 0"/>
+  </joint>
+</robot>

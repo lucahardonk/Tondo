@@ -1,0 +1,152 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- lidar_link and camera_link keep the current names, joints and optical convention. -->
+
+  <link name="lidar_link">
+    <!-- Official Slamtec RPLIDAR A1M8 CAD (Waveshare wiki IGES, RPLIDAR_A1M8_(iges).zip), converted + decimated; head axis at x=y=0, bottom at z=-0.042, z=0 = scan plane.
+         Visual only: turn the mesh so the motor tail points forward as in the photos.
+         lidar_link itself remains aligned with robot +X. -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${pi}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/rplidar_a1m8_waveshare.stl"/></geometry>
+      <material name="lidar_black"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.013 0 -0.016" rpy="0 0 0"/>
+      <geometry><box size="0.097 0.071 0.051"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.17"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+  </link>
+  <joint name="base_laser_joint" type="fixed">
+    <parent link="robot_center"/>
+    <child link="lidar_link"/>
+    <origin xyz="${lidar_x - rc_x} ${lidar_y - rc_y} ${lidar_z - rc_z}" rpy="0 0 ${lidar_yaw}"/>
+  </joint>
+
+  <link name="camera_link">
+    <!-- Kinect v1 mesh from turtlebot_description (BSD-3-Clause), yaw +pi/2 as in turtlebot so front = +X -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 ${pi/2}"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/kinect_v1.stl"/></geometry>
+      <material name="kinect_grey"/>
+    </visual>
+    <!-- Kinect 2040 mount (Luca's STEP, identical to repo Xbox_kinect_v1_2040_mount.step).
+         Mesh socket opens toward +z_mesh; rolled 180 deg about X so the socket opens downward onto the mast.
+         After roll: socket centre (-0.0405, -0.003) -> stays, z flips.
+         Socket root (where mast top ends) is 6.6 mm from mesh z=0 plane, on the socket side.
+         Mast top in camera_link frame: z = mast_base_z + mast_height - camera_z, xy = mast - camera.
+         Mount mesh origin placed so socket centre is on mast axis and socket root is at mast top:
+           origin = socket_target - R * socket_centre_mesh
+         R = roll pi: (x,y,z)->(x,-y,-z). socket centre mesh (-0.0405, 0.003, 0.0066) -> (-0.0405, -0.003, -0.0066)
+         target: (mast_x-camera_x, mast_y-camera_y, mast_top - camera_z)
+         origin = target - rotated_centre; vertical offset is +0.0066 m
+    -->
+    <visual>
+      <origin xyz="${(mast_x - camera_x) + 0.0405} ${(mast_y - camera_y) + 0.003} ${(mast_base_z + mast_height - camera_z) + 0.0066}" rpy="${pi} 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/kinect_mount_2040.stl"/></geometry>
+      <material name="printed_black"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.073 0.279 0.070"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.56"/>
+      <inertia ixx="0.0039" ixy="0" ixz="0" iyy="0.0005" iyz="0" izz="0.0039"/>
+    </inertial>
+  </link>
+  <joint name="base_camera_joint" type="revolute">
+    <parent link="robot_center"/>
+    <child link="camera_link"/>
+    <origin xyz="${camera_x - rc_x} ${camera_y - rc_y} ${camera_z - rc_z}" rpy="0 ${camera_pitch_calib} 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.55" upper="0.55" effort="0" velocity="0.5"/>
+  </joint>
+
+  <!-- Temporary ALIAS of the old single optical frame (same pose as before: origin of camera_link,
+       optical convention). Kept so existing consumers of camera_link_optical keep working;
+       remove once they use the RGB / depth optical frames below. -->
+  <link name="camera_link_optical"/>
+  <joint name="camera_optical_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    <parent link="camera_link"/>
+    <child link="camera_link_optical"/>
+  </joint>
+
+  <!-- Kinect v1 sub-frames, children of camera_link (move with the tilt joint).
+       Seen from the front of the Kinect, left to right: IR projector, RGB camera, IR camera.
+       Robot left is +Y, so the IR camera (depth) is at +Y, RGB just left of centre (-Y), projector at -Y.
+       Lens positions: see tondo_v2_properties.xacro (mesh + spec + front photo, to be checked). -->
+  <link name="camera_rgb_frame"/>
+  <joint name="camera_rgb_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_rgb_frame"/>
+    <origin xyz="${kinect_lens_x} ${kinect_rgb_y} ${kinect_lens_z}" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_rgb_optical_frame"/>
+  <joint name="camera_rgb_optical_joint" type="fixed">
+    <parent link="camera_rgb_frame"/>
+    <child link="camera_rgb_optical_frame"/>
+    <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+  </joint>
+
+  <!-- depth camera = IR camera (depth is not registered, FREENECT_DEPTH_MM) -->
+  <link name="camera_depth_frame"/>
+  <joint name="camera_depth_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_depth_frame"/>
+    <origin xyz="${kinect_lens_x} ${kinect_depth_y} ${kinect_lens_z}" rpy="0 0 0"/>
+  </joint>
+  <link name="camera_depth_optical_frame"/>
+  <joint name="camera_depth_optical_joint" type="fixed">
+    <parent link="camera_depth_frame"/>
+    <child link="camera_depth_optical_frame"/>
+    <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+  </joint>
+
+  <!-- IR projector (emitter only, geometry reference, no optical frame) -->
+  <link name="camera_ir_projector_frame"/>
+  <joint name="camera_ir_projector_joint" type="fixed">
+    <parent link="camera_link"/>
+    <child link="camera_ir_projector_frame"/>
+    <origin xyz="${kinect_lens_x} ${kinect_ir_projector_y} ${kinect_lens_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Yahboom IMU case: foro_D is the centre of M5 hole D, on the face resting on the 2020 extrusion.
+       Axes parallel to the case: X towards USB-C, Y towards holes C/D, Z towards the lid. -->
+  <link name="foro_D">
+    <!-- printed case, mesh origin = case centre on the bottom face; hole D is at (+10, +20.6) mm in the case frame -->
+    <visual>
+      <origin xyz="-0.010 -0.0206 0" rpy="0 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/imu_base.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="imu_case_grey"><color rgba="0.35 0.37 0.40 1"/></material>
+    </visual>
+    <visual>
+      <origin xyz="-0.010 -0.0206 0.009" rpy="${pi} 0 0"/>
+      <geometry><mesh filename="file:///home/rosuser/tondo_meshes/imu_lid.stl" scale="0.001 0.001 0.001"/></geometry>
+      <material name="imu_lid_blue"><color rgba="0.20 0.45 0.85 0.6"/></material>
+    </visual>
+  </link>
+  <joint name="foro_D_joint" type="fixed">
+    <parent link="robot_center"/>
+    <child link="foro_D"/>
+    <origin xyz="${foro_d_x} ${foro_d_y} ${foro_d_z}" rpy="${foro_d_roll} ${foro_d_pitch} ${foro_d_yaw}"/>
+  </joint>
+
+  <!-- Yahboom IMU: origin at the centre of the ICM-20948 chip -->
+  <link name="imu_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.004 0.004 0.002"/></geometry>
+      <material name="blue"/>
+    </visual>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <parent link="foro_D"/>
+    <child link="imu_link"/>
+    <origin xyz="${foro_d_imu_x} ${foro_d_imu_y} ${foro_d_imu_z}" rpy="${foro_d_imu_roll} ${foro_d_imu_pitch} ${foro_d_imu_yaw}"/>
+  </joint>
+
+</robot>

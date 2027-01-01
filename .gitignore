@@ -14,6 +14,7 @@ __pycache__/
 
 # Docker / local configuration
 .env
+.env.*
 docker/.env
 *.override.yml
 *.override.yaml
@@ -31,10 +32,13 @@ Thumbs.db
 !.env.example
 
 # Local backups
-*.bak-*
+*.bak*
 
 # Large SLAM/RTAB-Map artefacts stay on the robot
 maps/*.posegraph
 maps/*.data
 maps/rtabmap/
 maps/mapping3d/
+
+# Locally installed apriltag binaries (not part of the snapshot)
+docker/apriltag/prefix/

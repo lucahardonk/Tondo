@@ -5,7 +5,7 @@ slam_toolbox:
     # Frame convention: map -> odom -> base_link, sensor on lidar_link
     odom_frame: odom
     map_frame: map
-    base_frame: base_link
+    base_frame: base_footprint
 
     scan_topic: /scan
 

@@ -1,0 +1,79 @@
+# Flat enclosure for Yahboom 10-axis IMU (ICM20948 + GD32), without pin headers.
+# PCB lies flat on the base floor; USB-C and components face upward at the +X short edge.
+# Closure: 4 x M2 x 6 mm, 90-degree countersunk screws from underneath.
+units("mm")
+pcb_l = 31
+pcb_w = 24.6
+pcb_t = 1.6
+hx = 25.2 / 2
+hy = 17 / 2
+gap = 0.5
+wall = 1.8
+floor_t = 2.0
+above = 3.0
+lid_t = 2.4
+in_l = pcb_l + 2 * gap
+in_w = pcb_w + 2 * gap
+out_l = in_l + 2 * wall
+out_w = in_w + 2 * wall
+pcb_b = floor_t
+pcb_top = pcb_b + pcb_t
+base_h = pcb_top + above
+top_z = base_h + lid_t
+flange_w = 12.4
+flange_t = 3.2
+mount_y = out_w / 2 + 6.0
+lip_gap = 0.25
+lip_t = 1.0
+lip_h = 1.2
+
+# USB-C protrudes about 3.24 mm above the flipped PCB.
+usb_w = 10.6
+usb_b = 3.4
+usb_h = 4.0
+usb_t = usb_b + usb_h
+pocket_clear = 3.8
+pocket_t = pcb_top + pocket_clear
+pocket_x = pcb_l / 2 - 9.0
+relief_w = 13.0
+relief_b = 2.8
+relief_t = 7.8
+relief_d = 0.6
+
+def rr(w, h, z0, z1, r=1.5) = rect2d(w, h, r=r, segs=8) | extrude2d(z0, z1)
+def zb(x, y, sx, sy, z0, z1) = box(sx, sy, z1-z0, at=(x,y,(z0+z1)/2))
+
+screws = [(-hx,-hy), (-hx,hy), (hx,-hy), (hx,hy)]
+
+_usb = zb(out_l/2, 0, 2*wall+4, usb_w, usb_b, usb_t)
+_usb_relief = zb(out_l/2-relief_d+2, 0, 4, relief_w, relief_b, relief_t)
+# 90-degree countersink: 4.8 mm at the outer bottom, tapering to the 2.3 mm clearance hole.
+_csinks = [cone(2.9,1.05,1.85,segs=48,at=(x,y,0),z0=-0.5) for (x,y) in screws]
+
+_base = rr(out_l, out_w, 0, base_h, 1.5)
+  | add(rr(out_l, out_w + 2*flange_w, 0, flange_t, 2.5))
+  | cut(rr(in_l, in_w, floor_t, base_h+1, 0.8))
+  | cut([cyl(1.15, floor_t+2, segs=40, at=(x,y,0), z0=-1) for (x,y) in screws])
+  | cut(_csinks)
+  | cut([cyl(5.5/2, flange_t+2, segs=64, at=(x,y,0), z0=-1) for x in [-10,10] for y in [-mount_y,mount_y]])
+  | cut(_usb)
+  | cut(_usb_relief)
+
+# Lid printed with its outer face down. Inner locating lip aligns it in the base.
+_lip = rr(in_l-2*lip_gap, in_w-2*lip_gap, base_h-lip_h, base_h+0.2, 0.55)
+  | cut(rr(in_l-2*lip_gap-2*lip_t, in_w-2*lip_gap-2*lip_t, base_h-lip_h-1, base_h+0.3, 0.4))
+
+_upper = [cyl(1.5, above+0.2, segs=48, at=(x,y,0), z0=pcb_top) for (x,y) in screws]
+# Local pocket opens through the USB-side edge and removes the locating lip there.
+_pocket = zb((pocket_x+out_l/2+2)/2, 0, out_l/2+2-pocket_x, usb_w, base_h-lip_h-0.2, pocket_t)
+
+_lid = rr(out_l, out_w, base_h, top_z, 1.5)
+  | add(_lip)
+  | add(_upper)
+  | cut(_pocket)
+  | cut(_usb)
+  | cut(_usb_relief)
+  | cut([cyl(0.85, 4.2, segs=40, at=(x,y,0), z0=pcb_top-0.2) for (x,y) in screws])
+
+base = _base | mat("plastic", color=(0.20,0.24,0.29), metallic=0.0, roughness=0.55)
+lid = _lid | mat("plastic", color=(0.32,0.37,0.43), metallic=0.0, roughness=0.5)

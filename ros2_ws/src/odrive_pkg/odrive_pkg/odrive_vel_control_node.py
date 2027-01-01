@@ -2,6 +2,7 @@
 
 import logging
 import threading
+import time
 
 import odrive
 from odrive.enums import (
@@ -18,7 +19,8 @@ import rclpy
 from rcl_interfaces.msg import ParameterDescriptor
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
-from std_msgs.msg import Float32
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from std_msgs.msg import Float32, String
 from std_srvs.srv import Trigger
 
 
@@ -41,7 +43,7 @@ class ODriveVelocityController(Node):
         self.declare_parameter('vel_gain', -1.0)
         self.declare_parameter('vel_integrator_gain', -1.0)
         self.declare_parameter('vel_ramp_rate', -1.0)
-        self.declare_parameter('wheel_radius', 0.125)
+        self.declare_parameter('wheel_radius', 0.11)
         self.declare_parameter('max_wheel_velocity', 20.0)
         self.declare_parameter('counts_per_rev', DEFAULT_COUNTS_PER_REV)
         self.declare_parameter('left_wheel/direction', 1.0)
@@ -62,6 +64,15 @@ class ODriveVelocityController(Node):
         self.status_log = bool(self.get_parameter('status_log').value)
         self.add_on_set_parameters_callback(self._on_params)
         self.odrv = None
+        self.desired_state = 'closed_loop'
+        self._published_state = None
+        self._last_idle_cmd_log = None
+        self.state_pub = self.create_publisher(
+            String, '/odrive/state',
+            QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
+                       reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
         self.connect()
         self.create_subscription(Float32, '/left_wheel/cmd_vel', self.left_wheel_callback, 10)
         self.create_subscription(Float32, '/right_wheel/cmd_vel', self.right_wheel_callback, 10)
@@ -77,6 +88,12 @@ class ODriveVelocityController(Node):
         self._wd_thread = threading.Thread(target=self._watchdog_loop, daemon=True)
         self._wd_thread.start()
         self.reconnect_timer = self.create_timer(2.0, self.connect)
+        self.idle_service = self.create_service(
+            Trigger, '/odrive/idle', self.idle_callback
+        )
+        self.closed_loop_service = self.create_service(
+            Trigger, '/odrive/closed_loop', self.closed_loop_callback
+        )
         self.detach_service = self.create_service(
             Trigger, '/detach_odrive', self.detach_odrive_callback
         )
@@ -93,6 +110,7 @@ class ODriveVelocityController(Node):
                 path=self.device, serial_number=self.serial_number, timeout=10
             )
             if self.odrv is None:
+                self._publish_state('disconnected')
                 self.get_logger().warning('ODrive not found; retrying every 2 s')
                 return
             for axis in (self.odrv.axis0, self.odrv.axis1):
@@ -107,14 +125,64 @@ class ODriveVelocityController(Node):
                 # 3) re-arm the watchdog (if enabled), then enable the motors
                 self._apply_tuning(axis)
                 self._setup_watchdog(axis)
-                axis.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
+                # restore the state last requested by the user
+                axis.requested_state = (
+                    AXIS_STATE_IDLE if self.desired_state == 'idle'
+                    else AXIS_STATE_CLOSED_LOOP_CONTROL
+                )
+            self._last_vel = {}
+            target = (
+                AXIS_STATE_IDLE if self.desired_state == 'idle'
+                else AXIS_STATE_CLOSED_LOOP_CONTROL
+            )
+            self._wait_for_state(target)
+            self._update_state()
             self.get_logger().info(
                 f'ODrive {self.serial_number or "(any)"} connected; both axes in velocity '
-                f'mode, watchdog {self.watchdog_timeout:.2f} s'
+                f'mode, watchdog {self.watchdog_timeout:.2f} s, state {self._published_state}'
             )
         except Exception as exc:
             self.odrv = None
+            self._publish_state('disconnected')
             self.get_logger().warning(f'ODrive connection failed: {exc}')
+
+    def _publish_state(self, state):
+        if state != self._published_state:
+            self.state_pub.publish(String(data=state))
+            self._published_state = state
+            self.get_logger().info(f'ODrive state: {state}')
+
+    def _wait_for_state(self, target, timeout=1.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            states = (self.odrv.axis0.current_state, self.odrv.axis1.current_state)
+            if all(state == target for state in states):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.05)
+
+    def _update_state(self):
+        if self.odrv is None:
+            self._publish_state('disconnected')
+            return
+        states = (self.odrv.axis0.current_state, self.odrv.axis1.current_state)
+        if all(state == AXIS_STATE_CLOSED_LOOP_CONTROL for state in states):
+            self._publish_state('closed_loop')
+        elif all(state == AXIS_STATE_IDLE for state in states):
+            self._publish_state('idle')
+        else:
+            self._publish_state('error')
+
+    def _axis_errors(self):
+        details = []
+        for name, axis in (('left/axis0', self.odrv.axis0), ('right/axis1', self.odrv.axis1)):
+            details.append(
+                f'{name} state={axis.current_state} axis_err={hex(axis.error)} '
+                f'motor_err={hex(axis.motor.error)} enc_err={hex(axis.encoder.error)} '
+                f'ctrl_err={hex(axis.controller.error)}'
+            )
+        return '; '.join(details)
 
     def _apply_tuning(self, axis, values=None):
         v = values or {
@@ -210,12 +278,14 @@ class ODriveVelocityController(Node):
                         f'vel_int_gain={axis.controller.config.vel_integrator_gain:.3f} '
                         f'cur_lim={axis.motor.config.current_lim:.1f}'
                     )
-                if axis.current_state != AXIS_STATE_CLOSED_LOOP_CONTROL:
+                if (axis.current_state != AXIS_STATE_CLOSED_LOOP_CONTROL
+                        and self.desired_state != 'idle'):
                     self.get_logger().warning(
                         f'{name} not in closed loop: state={axis.current_state} '
                         f'axis_err={hex(axis.error)} motor_err={hex(axis.motor.error)} '
                         f'enc_err={hex(axis.encoder.error)} ctrl_err={hex(axis.controller.error)}'
                     )
+            self._update_state()
         except Exception as exc:
             self._lost(exc)
 
@@ -225,9 +295,19 @@ class ODriveVelocityController(Node):
         self.get_logger().error(f'ODrive connection lost: {exc}; reconnecting')
         self.odrv = None
         self._last_vel = {}
+        self._publish_state('disconnected')
+
+    def _ignore_idle_command(self):
+        if self.desired_state != 'idle':
+            return False
+        now = time.monotonic()
+        if self._last_idle_cmd_log is None or now - self._last_idle_cmd_log >= 5.0:
+            self._last_idle_cmd_log = now
+            self.get_logger().info('ODrive is idle; ignoring wheel cmd_vel')
+        return True
 
     def _set_wheel_velocity(self, axis, linear, direction):
-        if self.odrv is None:
+        if self.odrv is None or self.desired_state == 'idle':
             return
         counts = linear_to_counts(
             linear, self.wheel_radius, direction, self.max_wheel_velocity,
@@ -243,6 +323,8 @@ class ODriveVelocityController(Node):
             self._lost(exc)
 
     def left_wheel_callback(self, msg):
+        if self._ignore_idle_command():
+            return
         direction = float(self.get_parameter('left_wheel/direction').value)
         try:
             axis = self.odrv.axis0 if self.odrv else None
@@ -252,6 +334,8 @@ class ODriveVelocityController(Node):
         self._set_wheel_velocity(axis, msg.data, direction)
 
     def right_wheel_callback(self, msg):
+        if self._ignore_idle_command():
+            return
         direction = float(self.get_parameter('right_wheel/direction').value)
         try:
             axis = self.odrv.axis1 if self.odrv else None
@@ -289,18 +373,91 @@ class ODriveVelocityController(Node):
             except Exception:
                 pass
 
-    def detach_odrive_callback(self, request, response):
-        self.stop()
+    def idle_callback(self, request, response):
+        # keep the USB connection: encoders and odometry continue while idle
+        self.desired_state = 'idle'
+        self._last_vel = {}
+        if self.odrv is None:
+            response.success = False
+            response.message = 'ODrive is disconnected; idle will apply on reconnect.'
+            self.get_logger().warning(response.message)
+            return response
         try:
-            if self.odrv is not None:
-                self.odrv.axis0.requested_state = AXIS_STATE_IDLE
-                self.odrv.axis1.requested_state = AXIS_STATE_IDLE
-                self.odrv = None
-            response.success = True
-            response.message = 'ODrive detached; reconnect timer is active.'
+            errors = []
+            # try both axes even if one fails
+            for name, axis in (('left/axis0', self.odrv.axis0), ('right/axis1', self.odrv.axis1)):
+                try:
+                    axis.controller.input_vel = 0.0
+                except Exception as exc:
+                    errors.append(f'{name} input_vel: {exc}')
+                try:
+                    axis.requested_state = AXIS_STATE_IDLE
+                except Exception as exc:
+                    errors.append(f'{name} idle: {exc}')
+            ok = self._wait_for_state(AXIS_STATE_IDLE)
+            self._update_state()
+            response.success = bool(ok and not errors)
+            if response.success:
+                response.message = 'ODrive idle; USB connected, wheel commands ignored.'
+                self.get_logger().info(response.message)
+            else:
+                response.message = 'ODrive idle not confirmed: ' + self._axis_errors()
+                if errors:
+                    response.message += '; ' + '; '.join(errors)
+                self.get_logger().error(response.message)
         except Exception as exc:
             response.success = False
-            response.message = str(exc)
+            response.message = f'ODrive idle failed: {exc}'
+            self.get_logger().error(response.message)
+            self._lost(exc)
+        return response
+
+    def detach_odrive_callback(self, request, response):
+        # alias kept for existing clients
+        return self.idle_callback(request, response)
+
+    def closed_loop_callback(self, request, response):
+        previous_state = self.desired_state
+        self._last_vel = {}
+        if self.odrv is None:
+            self.desired_state = 'closed_loop'
+            response.success = False
+            response.message = 'ODrive is disconnected; closed loop will apply on reconnect.'
+            self.get_logger().warning(response.message)
+            return response
+        try:
+            for axis in (self.odrv.axis0, self.odrv.axis1):
+                axis.controller.input_vel = 0.0
+                axis.config.enable_watchdog = False
+            for axis in (self.odrv.axis0, self.odrv.axis1):
+                self._clear_axis_errors(axis)
+                axis.controller.config.control_mode = CONTROL_MODE_VELOCITY_CONTROL
+                self._setup_watchdog(axis)
+            for axis in (self.odrv.axis0, self.odrv.axis1):
+                axis.requested_state = AXIS_STATE_CLOSED_LOOP_CONTROL
+            ok = self._wait_for_state(AXIS_STATE_CLOSED_LOOP_CONTROL)
+            if ok:
+                self.desired_state = 'closed_loop'
+                response.success = True
+                response.message = 'ODrive closed loop; both axes active with zero velocity.'
+                self.get_logger().info(response.message)
+            else:
+                response.success = False
+                response.message = 'ODrive closed loop not confirmed: ' + self._axis_errors()
+                if previous_state == 'idle':
+                    # do not leave one wheel active if the other axis failed
+                    for axis in (self.odrv.axis0, self.odrv.axis1):
+                        axis.controller.input_vel = 0.0
+                        axis.requested_state = AXIS_STATE_IDLE
+                    self._wait_for_state(AXIS_STATE_IDLE)
+                    response.message += '; returned both axes to idle'
+                self.get_logger().error(response.message)
+            self._update_state()
+        except Exception as exc:
+            response.success = False
+            response.message = f'ODrive closed loop failed: {exc}'
+            self.get_logger().error(response.message)
+            self._lost(exc)
         return response
 
     def reset_encoder_callback(self, request, response):

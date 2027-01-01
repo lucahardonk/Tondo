@@ -1,0 +1,140 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- =====================================================================
+       Tondo geometry v2 - ALL uncertain values live here.
+       Frame convention (Luca):
+         base_footprint = root, wheel-axle centre projected on the floor (z=0)
+         base_link      = directly above it at (0,0,wheel_radius)
+         x forward, y left, z up. Everything else is attached to base_link.
+       Values marked GUESS are not measured: see MEASUREMENTS_NEEDED.md
+       ===================================================================== -->
+
+  <material name="white_plate"><color rgba="0.75 0.78 0.72 1"/></material>
+  <material name="printed_black"><color rgba="0.12 0.12 0.12 1"/></material>
+  <material name="alu"><color rgba="0.65 0.66 0.68 1"/></material>
+  <material name="kinect_grey"><color rgba="0.25 0.25 0.27 1"/></material>
+  <material name="lidar_black"><color rgba="0.08 0.08 0.08 1"/></material>
+  <material name="blue"><color rgba="0 0 1 1"/></material>
+  <material name="grey"><color rgba="0.5 0.5 0.5 1"/></material>
+  <material name="black"><color rgba="0 0 0 1"/></material>
+  <material name="printed_white"><color rgba="0.92 0.92 0.88 1"/></material>
+  <material name="monitor_screen"><color rgba="0.04 0.07 0.10 1"/></material>
+  <material name="yellow"><color rgba="1 0.8 0 1"/></material>
+  <material name="red"><color rgba="1 0 0 1"/></material>
+
+  <!-- wheels: same as original mobile_base.xacro; axle remains at base_link -->
+  <xacro:property name="wheel_radius" value="0.110"/> <!-- Luca 2027-01-01: measured, tyres a bit flat (D 220 mm) -->
+  <xacro:property name="wheel_width" value="0.055"/> <!-- Luca: 55 mm -->
+  <xacro:property name="wheel_separation_half" value="0.205"/> <!-- Luca: 410 mm wheel centre to centre -->
+
+  <!-- chassis plates (round_robot_chassis.DXF, same outline assumed for both plates) -->
+  <xacro:property name="plate_mesh_thickness" value="0.015"/>
+  <xacro:property name="plate_thickness" value="0.017"/>      <!-- CNC stock thickness 17 mm -->
+  <xacro:property name="plate_scale_z" value="${plate_thickness / plate_mesh_thickness}"/>
+  <!-- heights relative to base_link (axle height) -->
+  <!-- wheel mount stack under the lower plate (from the STLs): attacco_ruota_bottom 22 mm with the
+       axle hole (r 8 mm) centred 17 mm above its base, then attacco_ruota_top 8 mm, then the plate.
+       Axle hole centre = wheel axle = base_link z 0  ->  plate bottom = 0.022 - 0.017 + 0.008 = +0.013 -->
+  <xacro:property name="wheel_mount_hole_z" value="0.017"/>
+  <xacro:property name="wheel_mount_bottom_h" value="0.022"/>
+  <xacro:property name="wheel_mount_top_h" value="0.008"/>
+  <xacro:property name="lower_plate_bottom_z" value="${wheel_mount_bottom_h - wheel_mount_hole_z + wheel_mount_top_h}"/>
+  <xacro:property name="plate_gap" value="${0.135 - 2*plate_thickness}"/> <!-- Luca: lower-plate bottom face to upper-plate top face = 135 mm -->
+  <xacro:property name="lower_plate_top_z" value="${lower_plate_bottom_z + plate_thickness}"/>
+  <xacro:property name="upper_plate_bottom_z" value="${lower_plate_top_z + plate_gap}"/>
+  <xacro:property name="upper_plate_top_z" value="${upper_plate_bottom_z + plate_thickness}"/>
+
+  <!-- Luca: wheels were moved forward. DXF plate centre is 150 mm behind the axle.
+       Front (+X) is the direction faced by the Kinect and monitor. -->
+  <xacro:property name="plate_origin_dx" value="-0.15"/>
+  <xacro:property name="plate_origin_dy" value="0.0"/>
+  <xacro:property name="plate_yaw" value="0.0"/>
+
+  <!-- wheel motor mounts stay with the driving wheels at the axle -->
+  <xacro:property name="wheel_mount_x" value="-0.040"/>
+  <xacro:property name="wheel_mount_y" value="0.120"/>
+  <xacro:property name="wheel_mount_z" value="${-wheel_mount_hole_z}"/> <!-- bottom piece base; hole centre on axle -->
+
+  <!-- 20x40 extrusion mast (1.0 m).
+       Holder foot and mast start on top of the LOWER plate and pass through the upper plate (Luca).
+       Position confirmed by Luca. -->
+  <xacro:property name="mast_plate_x" value="0.0"/> <!-- Luca: mast at the centre of the plate -->
+  <xacro:property name="mast_plate_y" value="0.0"/>    <!-- Luca: centred on plate centreline -->
+  <xacro:property name="mast_x" value="${plate_origin_dx + mast_plate_x}"/>
+  <xacro:property name="mast_y" value="${plate_origin_dy + mast_plate_y}"/>
+  <xacro:property name="mast_base_z" value="${lower_plate_top_z}"/>
+  <!-- robot_center frame (child of base_link): plate centre, top face of the lower plate, mast axis -->
+  <xacro:property name="rc_x" value="${plate_origin_dx}"/>
+  <xacro:property name="rc_y" value="${plate_origin_dy}"/>
+  <xacro:property name="rc_z" value="${lower_plate_top_z}"/>
+  <xacro:property name="mast_height" value="1.0"/>
+  <xacro:property name="mast_top_z" value="${mast_base_z + mast_height}"/>
+  <xacro:property name="mast_yaw" value="${pi/2}"/> <!-- Luca: 40 mm along robot X, 20 mm along robot Y; short side faces +X -->
+  <xacro:property name="mast_scale_z" value="${mast_height / 1.0}"/>
+
+  <!-- lidar directly in front of the mast, on a shelf attached to the holder -->
+  <xacro:property name="lidar_x" value="${mast_x + 0.075}"/> <!-- directly in front of the mast -->
+  <xacro:property name="lidar_y" value="${mast_y}"/>
+  <xacro:property name="lidar_yaw" value="0.0"/>      <!-- lidar_link aligned with robot +X -->
+  <!-- RPLIDAR A1 simplified mesh: origin at rotation axis, z=0 at scan plane. -->
+  <xacro:property name="lidar_scan_above_bottom" value="0.042"/>
+  <xacro:property name="lidar_standoff" value="0.015"/>
+  <xacro:property name="lidar_mount_z" value="${upper_plate_top_z}"/>
+  <xacro:property name="lidar_z" value="${lidar_mount_z + 0.054 + lidar_standoff + lidar_scan_above_bottom}"/>
+
+  <!-- camera: Kinect above the top of the mast -->
+  <xacro:property name="camera_x" value="${mast_x}"/>
+  <xacro:property name="camera_y" value="${mast_y}"/>
+  <xacro:property name="camera_above_mast" value="0.041600"/> <!-- Kinect flat bottom (mesh z -0.035) rests on the mount flat top face (pins 5.5 mm enter the Kinect) -->
+  <!-- Luca 2027-01-01 21:18: measured RGB lens centre 1.220 m from the floor vs 1.197 modelled;
+       verified with the dock tag (centre 0.84 m, 1.55 m from the lens) -->
+  <xacro:property name="camera_z_calib" value="0.023"/>
+  <xacro:property name="camera_pitch_calib" value="-0.0339"/> <!-- rad, about -1.94 deg: Kinect looks ~1.4 deg up while the tilt motor reads ~-0.5 deg -->
+  <xacro:property name="camera_z" value="${mast_top_z + camera_above_mast + camera_z_calib}"/>
+
+  <!-- Kinect v1 lens frames relative to camera_link (x forward, y left, z up; camera_link = mesh origin,
+       35 mm above the flat bottom of the motorised base).
+       DERIVED, NOT MEASURED: from the kinect_v1.stl mesh placed as in the URDF (yaw +pi/2), the spec
+       spacings and the front-view product photo. To be checked by Luca with a ruler.
+       x: front face of the sensor bar, mesh x = +0.0306 m.
+       z: vertical centre of the bar front face, mesh z from +0.0007 to +0.0313 -> +0.0160 m.
+       y: lens centres from the front photo, scaled on the bar width (278.6 mm):
+          IR projector -62.5 mm, RGB -13.0 mm, IR camera +11.3 mm (photo spacing 73.8 / 24.3 mm).
+          Spec: projector-IR camera ~75 mm, RGB-IR camera ~25 mm. Values below = photo, rounded to 0.5 mm. -->
+  <xacro:property name="kinect_lens_x" value="0.0306"/>
+  <xacro:property name="kinect_lens_z" value="0.0160"/>
+  <xacro:property name="kinect_rgb_y" value="-0.0130"/>
+  <xacro:property name="kinect_depth_y" value="0.0115"/>          <!-- IR camera, measures depth -->
+  <xacro:property name="kinect_ir_projector_y" value="-0.0625"/>
+
+  <!-- monitor: 240 x 160 x 10 mm (Luca), facing forward and tilted upward 30 deg by the adapter -->
+  <xacro:property name="monitor_width" value="0.240"/>
+  <xacro:property name="monitor_height" value="0.160"/>
+  <xacro:property name="monitor_thickness" value="0.010"/>
+  <xacro:property name="monitor_clamp_z" value="${mast_top_z - 0.160}"/> <!-- photo estimate -->
+
+
+  <!-- rear caster: original mobile_base.xacro -->
+  <xacro:property name="rear_caster_x" value="-0.30"/>  <!-- original URDF -->
+  <xacro:property name="caster_radius" value="${wheel_radius/2}"/>
+  <!-- IMU case hole D relative to robot_center: placeholders, to be measured once Luca decides the case mount.
+       foro_D: centre of M5 hole D on the face resting on the 2020 extrusion (z=0 of the case).
+       X towards USB-C, Y towards holes C/D, Z towards the lid. Mount with USB-C facing the rear of the
+       robot (foro_d_yaw = pi) so that the IMU axes match REP-103 (X forward, Y left, Z up). -->
+  <xacro:property name="foro_d_x" value="0.1876"/>
+  <xacro:property name="foro_d_y" value="-0.010"/>
+  <xacro:property name="foro_d_z" value="0.118"/>
+  <xacro:property name="foro_d_roll" value="0.0"/>
+  <xacro:property name="foro_d_pitch" value="0.0"/>
+  <xacro:property name="foro_d_yaw" value="${-pi/2}"/>
+
+  <!-- Yahboom IMU (imu_link) relative to foro_D, from the case CAD.
+       Tolerance +/-1 mm in X/Y. Z is the chip centre: 2 mm floor + 1.6 mm PCB + ~0.5 mm.
+       The PCB lies flat with components towards the lid: IMU rotated 180 deg about Z relative to the case. -->
+  <xacro:property name="foro_d_imu_x" value="-0.0225"/>
+  <xacro:property name="foro_d_imu_y" value="-0.0243"/>
+  <xacro:property name="foro_d_imu_z" value="0.0041"/>
+  <xacro:property name="foro_d_imu_roll" value="0.0"/>
+  <xacro:property name="foro_d_imu_pitch" value="0.0"/>
+  <xacro:property name="foro_d_imu_yaw" value="${pi}"/>
+</robot>

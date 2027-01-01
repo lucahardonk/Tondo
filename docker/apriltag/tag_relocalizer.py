@@ -89,7 +89,7 @@ DEFAULTS = {
     'fuse': True,                   # inverse-variance fusion of tag pose with AMCL instead of overwrite
     'fuse_min_sigma_xy': 0.02,      # m, floor of fused sigma so the tag keeps weight
     'fuse_min_sigma_yaw_deg': 2.0,
-    'base_link_x_offset': 0.15,     # base_footprint -> base_link (Nav2 goal frame)
+    'base_link_x_offset': 0.0,      # base_footprint -> base_link (Nav2 goal frame)
     'approach_timeout': 90.0,       # s
 }
 

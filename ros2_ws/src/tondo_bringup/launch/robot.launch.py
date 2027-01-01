@@ -33,8 +33,8 @@ def generate_launch_description():
         DeclareLaunchArgument('kinect_device_index', default_value='0'),
         DeclareLaunchArgument('enable_kinect', default_value='false'),
         DeclareLaunchArgument('enable_rviz', default_value='false'),
-        DeclareLaunchArgument('wheel_radius', default_value='0.125'),
-        DeclareLaunchArgument('wheel_separation', default_value='0.42'),
+        DeclareLaunchArgument('wheel_radius', default_value='0.11'),
+        DeclareLaunchArgument('wheel_separation', default_value='0.41'),
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

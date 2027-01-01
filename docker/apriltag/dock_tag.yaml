@@ -6,25 +6,24 @@ dock_tag_reference:
   tag_family: tag36h11
   tag_id: 0
   tag_size: 0.15
-  base_footprint_docked:  # re-registered 2027-01-01 16:25 from filtered tag pose, robot in perfect dock
+  base_footprint_docked:  # re-registered 2027-01-01 21:22, robot docked, AMCL lidar-only (tag reloc off), new URDF v2 + camera calib
     frame: map
-    translation: [-0.1083, 0.1165, 0.0]
-    yaw: 0.0522
-    rotation_xyzw: [0.0, 0.0, 0.02610, 0.99966]
-  map_to_dock_tag:  # re-registered 2027-01-01 16:08, robot in perfect dock
-    translation: [1.3874, -0.0856, 0.5068]
-    rotation_xyzw: [-0.49662, -0.47926, 0.51673, 0.50663]
-    rpy_deg: [-87.20, 2.10, 86.94]
-  camera_link_optical_to_dock_tag:
-    translation: [0.2395, 0.4183, 1.4622]
-    rotation_xyzw: [0.01358, 0.9993, -0.02429, -0.02498]
-    distance: 1.5396
-  base_link_to_dock_tag:
-    translation: [1.3527, -0.2395, 0.3818]
-  base_rear_docked:  # control point (rear edge centre, base_footprint x -0.40)
-    frame: map
-    translation: [-0.5078, 0.0956, 0.0]
-    yaw: 0.0522
+    translation: [0.0431, 0.0813, 0.0]
+    yaw: 0.0014
+    rotation_xyzw: [0.0, 0.0, 0.0007, 1.0]
+  map_to_dock_tag:  # re-registered 2027-01-01 21:22 (tag centre 0.844 m from floor, Luca measured 0.84)
+    translation: [1.4101, -0.0688, 0.8436]
+    rotation_xyzw: [-0.48811, -0.49011, 0.52349, 0.4975]
+    rpy_deg: [-87.53, 1.34, 91.63]
+  camera_rgb_optical_frame_to_dock_tag:
+    translation: [0.139, 0.4151, 1.4766]
+    rotation_xyzw: [0.0118, 0.99926, -0.03398, 0.01345]
+    distance: 1.5401
+  base_footprint_to_dock_tag:
+    translation: [1.3668, -0.152, 0.8436]
+  base_rear_footprint_docked:  # child of base_footprint_docked (rear edge centre), published by tondo_dock
+    frame: base_footprint_docked
+    translation: [-0.40, 0.0, 0.0]
   home_dock:
     frame: map
     pose: [-0.0342, 0.1260, 3.1097]

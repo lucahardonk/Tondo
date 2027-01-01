@@ -81,7 +81,7 @@ class TondoDockNode(Node):
         self.declare_parameter('tag_ref_frame', 'dock_tag_ref')
         self.declare_parameter('tag_id', 0)
         self.declare_parameter('cmd_vel_topic', '/cmd_vel/nav')
-        self.declare_parameter('base_link_x_offset', 0.15)  # base_footprint -> base_link x
+        self.declare_parameter('base_link_x_offset', 0.0)  # base_footprint -> base_link x
 
         # Docking parameters
         self.declare_parameter('staging_distance', 0.70)
@@ -279,15 +279,13 @@ class TondoDockNode(Node):
         t3.transform.rotation.w = 1.0
         t4 = TransformStamped()
         t4.header.stamp = now
-        t4.header.frame_id = self.map_frame
-        t4.child_frame_id = 'base_rear_docked'
-        t4.transform.translation.x = self.dock_x + self.cp_x * math.cos(self.dock_yaw)
-        t4.transform.translation.y = self.dock_y + self.cp_x * math.sin(self.dock_yaw)
-        t4.transform.rotation.x = self.dock_q[0]
-        t4.transform.rotation.y = self.dock_q[1]
-        t4.transform.rotation.z = self.dock_q[2]
-        t4.transform.rotation.w = self.dock_q[3]
-        self.static_broadcaster.sendTransform([t1, t2, t3, t4])
+        # rear edge centre in the dock, child of the docked footprint (renamed 2027-01-01)
+        t4.header.frame_id = self.docked_frame
+        t4.child_frame_id = 'base_rear_footprint_docked'
+        t4.transform.translation.x = self.cp_x
+        t4.transform.rotation.w = 1.0
+        # base_rear removed 2027-01-01: the URDF now publishes base_footprint -> base_rear_footprint (x -0.40)
+        self.static_broadcaster.sendTransform([t1, t2, t4])
 
     def _staging_goal_base_link(self):
         # Nav2 navigates base_link, which is base_link_x_offset ahead of base_footprint.
@@ -421,7 +419,7 @@ class TondoDockNode(Node):
         return r[0], r[1], r[2]
 
     def _rel_rear_vs_docked(self, pose):
-        """T_rel = inv(T_map_base_rear_docked) * T_map_base_rear (quaternions).
+        """T_rel = inv(T_map_base_rear_footprint_docked) * T_map_base_rear_footprint (quaternions).
         Aligned  <=>  T_rel == identity: translation 0, q_rel = (0, 0, 0, 1)."""
         q_r = self._q_yaw(pose[2])
         q_d = self._q_yaw(self.dock_yaw)
@@ -452,7 +450,7 @@ class TondoDockNode(Node):
             and abs(y_err) <= 0.05 + 1.0 * x_err
         )
 
-    # --- Path: arc for the rear point (base_rear) to base_rear_docked, in dock frame ---
+    # --- Path: arc for the rear point (base_rear_footprint) to base_rear_footprint_docked, in dock frame ---
     def _plan_path(self, x0, y0, yaw0):
         self.anchor = getattr(self, '_last_raw', None)
         ls = max(0.0, min(0.30, 0.5 * x0))          # final straight segment on the dock axis

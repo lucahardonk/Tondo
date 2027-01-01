@@ -1,6 +1,6 @@
 # Tondo robot v3 — modular Docker Compose stack.
 #
-# Profiles: drive lidar kinect nav map3d mapping3d voice dev dock_tag
+# Profiles: drive lidar kinect nav map3d mapping3d voice dev dock_tag imu
 #   docker compose --profile drive --profile lidar up -d
 #   docker/tondo.sh up [profiles...] wraps the everyday commands.
 #
@@ -54,7 +54,7 @@ services:
       -p vel_ramp_rate:=16.0
       -p vel_gain:=30.0
       -p vel_integrator_gain:=150.0
-      -p wheel_radius:=0.125
+      -p wheel_radius:=0.11
 
   diff_drive:
     <<: *x-common
@@ -62,8 +62,9 @@ services:
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     command: >-
       ros2 run diff_drive_bridge diff_drive_bridge --ros-args
-      -p wheel_radius:=0.125
-      -p wheel_separation:=0.42
+      -p wheel_radius:=0.11
+      -p wheel_separation:=0.41
+      -p base_offset_x:=0.0
 
   twist_mux:
     <<: *x-common
@@ -225,6 +226,97 @@ services:
       - ./apriltag/prefix:/opt/apriltag:ro
       - ./apriltag:/apriltag_cfg:ro
     command: ["bash", "/apriltag_cfg/start_apriltag.sh"]
+
+  # --- charger (Arduino monitor: ACS712 corrente + A1/A2 tensioni) ----------
+  charger:
+    <<: *x-common
+    profiles: [charger]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    # A service-level `environment` replaces (not merges) the x-common one,
+    # so the common entries are repeated here plus PYTHONPATH for the
+    # bind-mounted package.
+    environment:
+      ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-0}"
+      RMW_IMPLEMENTATION: "${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+      CYCLONEDDS_URI: file:///etc/cyclonedds.xml
+      PYTHONPATH: /opt/tondo_charger
+    # Monta l'intero /dev dell'host (rslave) così il container vede di nuovo
+    # l'Arduino CH340 al suo percorso by-id stabile dopo un drop/replug USB.
+    # Un elenco `devices:` fisso diventerebbe obsoleto alla ri-enumerazione.
+    # La regola cgroup limita l'accesso solo ai seriali USB (major 188); mai privileged.
+    volumes:
+      - type: bind
+        source: /dev
+        target: /dev
+        bind:
+          propagation: rslave
+      # Il pacchetto non è dentro tondo-base: lo si monta read-only per non
+      # dover ricostruire l'immagine. PYTHONPATH (in environment) punta a
+      # /opt/tondo_charger.
+      - type: bind
+        source: ../ros2_ws/src/tondo_charger
+        target: /opt/tondo_charger
+        read_only: true
+    device_cgroup_rules:
+      - "c 188:* rw"
+    group_add:
+      - "${DIALOUT_GID:-20}"
+    command: >-
+      python3 -u -m tondo_charger
+      --port ${TONDO_CHARGER_PORT:-/dev/serial/by-id/usb-1a86_USB2.0-Serial-if00-port0}
+      --ros-args
+      -p baud:=115200
+      -p acs712_sensitivity_v_per_a:=0.100
+      -p acs712_zero_v:=${TONDO_CHARGER_ACS712_ZERO_V:-2.5}
+      -p adc_vref:=5.0
+      -p batt_scale:=${TONDO_CHARGER_BATT_SCALE:-5.994140625}
+      -p batt_offset:=${TONDO_CHARGER_BATT_OFFSET:-1.1}
+      -p charger_scale:=${TONDO_CHARGER_CHARGER_SCALE:-5.994140625}
+      -p charger_offset:=${TONDO_CHARGER_CHARGER_OFFSET:-1.1}
+      -p charging_source:=${TONDO_CHARGER_CHARGING_SOURCE:-voltage}
+      -p charging_threshold_v:=${TONDO_CHARGER_CHARGING_THRESHOLD_V:-20.0}
+      -p charging_current_threshold_a:=${TONDO_CHARGER_CHARGING_CURRENT_THRESHOLD_A:-0.1}
+      -p charging_hysteresis_v:=${TONDO_CHARGER_CHARGING_HYSTERESIS_V:-1.0}
+      -p charging_hysteresis_a:=${TONDO_CHARGER_CHARGING_HYSTERESIS_A:-0.05}
+      -p charging_debounce_s:=${TONDO_CHARGER_CHARGING_DEBOUNCE_S:-1.0}
+
+  # --- imu (Yahboom 10-axis IMU, 100 Hz) -----------------------------------
+  imu:
+    <<: *x-common
+    profiles: [imu, drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    init: true
+    # Service-level environment replaces x-common: repeat the common entries.
+    environment:
+      ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-0}"
+      RMW_IMPLEMENTATION: "${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+      CYCLONEDDS_URI: file:///etc/cyclonedds.xml
+      PYTHONPATH: /opt/tondo_imu
+    # Like charger, mount host /dev so the stable symlink is resolved again
+    # after USB re-enumeration. Only USB serial devices (major 188) are allowed.
+    volumes:
+      - type: bind
+        source: /dev
+        target: /dev
+        read_only: true
+        bind:
+          propagation: rslave
+      - type: bind
+        source: ../ros2_ws/src/tondo_imu
+        target: /opt/tondo_imu
+        read_only: true
+    device_cgroup_rules:
+      - "c 188:* rw"
+    group_add:
+      - "${DIALOUT_GID:-20}"
+    # After installing the udev rule, set TONDO_IMU_DEVICE=/dev/tondo_imu
+    # in ~/Tondo/.env and recreate only this service.
+    command: >-
+      python3 -u -m tondo_imu.imu_node --ros-args
+      -p port:=${TONDO_IMU_DEVICE:-/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0}
+      -p baud:=${TONDO_IMU_BAUD:-115200}
+      -p rate:=${TONDO_IMU_RATE:-100}
+      -p frame_id:=${TONDO_IMU_FRAME_ID:-imu_link}
 
   # --- dev -----------------------------------------------------------------
   dev:

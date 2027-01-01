@@ -3,7 +3,7 @@ import numpy as np, rclpy
 from rclpy.node import Node
 from tf2_ros import Buffer, TransformListener
 from apriltag_msgs.msg import AprilTagDetectionArray
-DX, DY, DYAW = -0.1238, 0.0927, 0.0406
+DX, DY, DYAW = 0.0431, 0.0813, 0.0014  # base_footprint_docked, 2027-01-01 21:22
 
 def q2R(x, y, z, w):
     return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)],
@@ -30,7 +30,7 @@ class M(Node):
             side = st.mean([math.hypot(c[i].x-c[(i+1)%4].x, c[i].y-c[(i+1)%4].y) for i in range(4)])
             s.det.append((d.id, side, d.decision_margin))
     def tick(s):
-        for frame, lst in (('base_footprint', s.bf), ('camera_link_optical', s.cam)):
+        for frame, lst in (('base_footprint', s.bf), ('camera_rgb_optical_frame', s.cam)):
             try:
                 t = s.b.lookup_transform(frame, 'dock_tag', rclpy.time.Time())
                 ts = t.header.stamp.sec + t.header.stamp.nanosec*1e-9

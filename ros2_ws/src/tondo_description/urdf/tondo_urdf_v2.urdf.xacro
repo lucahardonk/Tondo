@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<robot name="tondo" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="tondo_v2_properties.xacro"/>
+  <xacro:include filename="mobile_base_v2.xacro"/>
+  <xacro:include filename="sensors_v2.xacro"/>
+</robot>
