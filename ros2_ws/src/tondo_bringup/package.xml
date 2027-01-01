@@ -19,6 +19,7 @@
   <exec_depend>joystick_pkg</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
+  <exec_depend>robot_localization</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

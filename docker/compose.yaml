@@ -1,6 +1,6 @@
 # Tondo robot v3 — modular Docker Compose stack.
 #
-# Profiles: drive lidar kinect nav map3d mapping3d voice dev dock_tag imu
+# Profiles: drive lidar kinect nav ekf map3d mapping3d voice dev dock_tag imu
 #   docker compose --profile drive --profile lidar up -d
 #   docker/tondo.sh up [profiles...] wraps the everyday commands.
 #
@@ -70,6 +70,7 @@ services:
       -p base_offset_x:=0.0
       -p rate:=50.0
       -p command_publish_rate:=20.0
+      -p publish_odom_tf:=${PUBLISH_ODOM_TF:-true}
 
   twist_mux:
     <<: *x-common
@@ -149,6 +150,20 @@ services:
       - "${AUDIO_GID:-29}"
       - "${VIDEO_GID:-44}"
     command: ros2 launch tondo_kinect_v1 kinect_v1.launch.py device_index:=${TONDO_KINECT_DEVICE_INDEX:-0}
+
+  # --- sensor fusion -------------------------------------------------------
+  ekf:
+    <<: *x-common
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    profiles: [ekf]
+    volumes:
+      - ../ros2_ws/src/tondo_bringup/config/ekf.yaml:/config/ekf.yaml:ro
+      - ../ros2_ws/src/tondo_bringup/launch/ekf.launch.py:/opt/tondo/ekf.launch.py:ro
+    command: >-
+      ros2 launch /opt/tondo/ekf.launch.py
+      params_file:=/config/ekf.yaml
+    # Richiede anche il ramo IMU: il servizio driver non e incluso qui.
+    # Con EKF attivo solo questo servizio pubblica odom -> base_footprint.
 
   # --- navigation ----------------------------------------------------------
   slam:

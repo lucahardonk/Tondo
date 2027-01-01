@@ -33,6 +33,7 @@ class DiffDriveBridge(Node):
         self.declare_parameter('base_offset_x', 0.0)
         self.declare_parameter('rate', 50.0)
         self.declare_parameter('command_publish_rate', 20.0)
+        self.declare_parameter('publish_odom_tf', True)
         self.declare_parameter('command_timeout', 0.5)
 
         self.wheel_radius = float(self.get_parameter('wheel_radius').value)
@@ -40,6 +41,7 @@ class DiffDriveBridge(Node):
         self.odom_frame_id = self.get_parameter('odom_frame_id').value
         self.base_frame_id = self.get_parameter('base_frame_id').value
         self.base_offset_x = float(self.get_parameter('base_offset_x').value)
+        self.publish_odom_tf = bool(self.get_parameter('publish_odom_tf').value)
         self.command_timeout = float(self.get_parameter('command_timeout').value)
         rate = float(self.get_parameter('rate').value)
         if self.wheel_radius <= 0 or self.wheel_separation <= 0 or rate <= 0:
@@ -225,7 +227,8 @@ class DiffDriveBridge(Node):
         odom.twist.twist.angular.z = delta_theta / dt
         odom.twist.twist.linear.y = self.base_offset_x * delta_theta / dt
         self.odom_pub.publish(odom)
-        self.publish_tf(current_time)
+        if self.publish_odom_tf:
+            self.publish_tf(current_time)
 
     def destroy_node(self):
         try:

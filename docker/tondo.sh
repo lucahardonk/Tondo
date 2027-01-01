@@ -8,9 +8,10 @@
 #   ./docker/tondo.sh ps                    List services
 #   ./docker/tondo.sh config [profiles...]  Render the resolved Compose file
 #   ./docker/tondo.sh help
+#   EKF: PUBLISH_ODOM_TF=false ./docker/tondo.sh up drive ekf
 #
-# Profiles: drive lidar kinect nav voice dev ('all' = drive lidar kinect nav
-# voice). Omitting them selects "drive lidar".
+# Profiles: drive lidar kinect nav ekf voice dev ('all' = drive lidar kinect nav
+# voice). Omitting them selects "drive lidar". EKF non si attiva con 'all'.
 
 set -euo pipefail
 
@@ -101,6 +102,17 @@ set -a
 # shellcheck source=/dev/null
 . "$ENV_FILE"
 set +a
+
+# With the ekf profile, the EKF node owns odom -> base_footprint TF: diff_drive_bridge
+# must not publish it. Set PUBLISH_ODOM_TF=false unless the user explicitly chose.
+if [[ "$action" == "up" || "$action" == "config" ]]; then
+  for profile in "$@"; do
+    if [[ "$profile" == "ekf" ]]; then
+      export PUBLISH_ODOM_TF=false
+      break
+    fi
+  done
+fi
 
 case "$action" in
   build)

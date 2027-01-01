@@ -99,8 +99,28 @@ Managed via `docker/compose.yaml` and `./docker/tondo.sh`:
 | `lidar` | Slamtec RPLIDAR driver (`/dev/rplidar`) |
 | `kinect` | Custom `tondo_kinect_v1` container (`libfreenect` + PortAudio) |
 | `nav` | `tondo_bringup` SLAM Toolbox + Nav2 tuned for Raspberry Pi 5 |
+| `ekf` | Optional 2D IMU EKF (`robot_localization`) fusing wheel odom at 50 Hz + IMU yaw rate |
 | `voice` | Audio / voice I/O container hook |
 | `dev` | Interactive ROS 2 Jazzy development shell with mounted `ros2_ws/src` |
+
+### 🧭 Optional EKF (IMU + wheel odometry)
+
+With the `ekf` profile, `robot_localization` runs an Extended Kalman Filter at 50 Hz,
+fusing the wheel odometry (`/odom`, 50 Hz) with the IMU yaw rate (`/imu/data`, only
+`angular_velocity_z`). When the EKF is enabled, `diff_drive_bridge` stops publishing
+the `odom -> base_footprint` TF (param `publish_odom_tf`, set to `false` by
+`docker/tondo.sh` when the `ekf` profile is active).
+
+```bash
+./docker/tondo.sh up drive imu ekf
+```
+
+| Parameter | Default | Note |
+| --- | --- | --- |
+| `publish_odom_tf` | `true` | `false` when EKF publishes the odom TF |
+| `odom_frame` / `base_frame` | `odom` / `base_footprint` | same frames as without EKF |
+| `frequency` | `50.0` | matches the wheel odometry rate |
+| `two_d_mode` | `true` | planar robot |
 
 ---
 
