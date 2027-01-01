@@ -26,6 +26,7 @@ setup(
         'console_scripts': [
             'manual_wheels_test = joystick_pkg.manual_wheels_test:main',
             'diff_drive_joystick = joystick_pkg.diff_drive_joystick:main',
+            'joy_supervisor = joystick_pkg.joy_supervisor:main',
         ],
     },
 )

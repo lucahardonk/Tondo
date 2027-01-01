@@ -1,0 +1,14 @@
+[Unit]
+Description=Ferma il motore RPLidar allo spegnimento
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/libexec/tondo/stop-rplidar-motor.sh
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
