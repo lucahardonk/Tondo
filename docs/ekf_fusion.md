@@ -4,6 +4,8 @@ Bozza non attivata né validata sull'hardware. Il filtro usa `/odom` e `/imu/dat
 
 ## Scelta della fusione
 
+L'EKF gira a 50 Hz con odometria ruote a 20 Hz e IMU a 100 Hz (provata sul robot: 99,9 Hz, nessun errore di checksum).
+
 - Ruote: `vx`, `vy` e `vyaw` di `/odom`. Il `vyaw` delle ruote ha una varianza maggiore e resta utile se l'IMU si scollega.
 - IMU: solo velocità angolare Z. Non si usa lo yaw assoluto dell'AHRS, perché in casa i motori e le parti metalliche disturbano il magnetometro e perché l'orientamento iniziale dell'IMU sposterebbe `odom`. L'orientamento assoluto resta compito di AMCL.
 - Non si usano roll, pitch e accelerazioni lineari. Filtro in modalità 2D.

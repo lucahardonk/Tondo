@@ -1,7 +1,8 @@
 ekf_filter_node:
   ros__parameters:
     # Draft iniziale 2D: ruote per vx, vy, vyaw; IMU solo giroscopio Z.
-    frequency: 20.0
+    # EKF 50 Hz; input: odometria ruote 50 Hz, IMU 100 Hz.
+    frequency: 50.0
     sensor_timeout: 0.5
     two_d_mode: true
     publish_tf: true
@@ -28,5 +29,6 @@ ekf_filter_node:
                   false, false, false,
                   false, false, true,
                   false, false, false]
-    imu0_queue_size: 20
+    # 50 messaggi = 0,5 s a 100 Hz.
+    imu0_queue_size: 50
     imu0_nodelay: true
