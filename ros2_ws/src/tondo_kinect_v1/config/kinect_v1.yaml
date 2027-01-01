@@ -19,7 +19,7 @@
 
     # --- dynamic camera tilt TF (real accelerometer/encoder feedback) ---
     # fused uses filtered accelerometer pitch, falling back to the motor encoder.
-    tilt_source: fused
+    tilt_source: motor
     tilt_filter_cutoff_hz: 2.0
     tilt_accel_g_tolerance: 0.25
     tilt_joint_name: base_camera_joint
