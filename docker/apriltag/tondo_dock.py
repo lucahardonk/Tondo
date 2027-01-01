@@ -273,12 +273,6 @@ class TondoDockNode(Node):
         t2.transform.rotation.w = self.tag_ref_q[3]
 
         # Control point: centre of the rear edge (the part that enters the dock).
-        t3 = TransformStamped()
-        t3.header.stamp = now
-        t3.header.frame_id = self.bf_frame
-        t3.child_frame_id = 'base_rear'
-        t3.transform.translation.x = self.cp_x
-        t3.transform.rotation.w = 1.0
         t4 = TransformStamped()
         t4.header.stamp = now
         # rear edge centre in the dock, child of the docked footprint (renamed 2027-01-01)

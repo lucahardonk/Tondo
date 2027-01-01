@@ -19,14 +19,14 @@ Prima della retromarcia, anche dopo lo staging Nav2, serve x >= 0,25 m e
 |y| <= 0,3*x per base_footprint. Una posa iniziale non adatta puo ancora usare
 lo staging Nav2. Se dopo lo staging non e adatta, il robot si ferma con errore.
 
-Al termine il robot si ferma e attende una nuova misura del tag. Accetta base_rear
+Al termine il robot si ferma e attende una nuova misura del tag. Accetta base_rear_footprint
 entro 2 cm e 3 gradi rispetto a base_rear_docked. Tag assente o errore oltre
 soglia: fallimento, nessun nuovo tentativo. Resta attiva la rilevazione di stallo.
 
 ## Integrazione
 
 Usare insieme alla geometria e alla configurazione live docker/apriltag/dock_tag.yaml
-(base_rear a -0,40 m da base_footprint). La directory docker/apriltag e montata
+(base_rear_footprint a -0,40 m da base_footprint). La directory docker/apriltag e montata
 dal servizio apriltag, quindi dock_control.py viene trovato accanto a tondo_dock.py.
 Restano invariati azioni e servizi ROS, fusione AMCL + tag, undock manuale e
 arresto con L2.
