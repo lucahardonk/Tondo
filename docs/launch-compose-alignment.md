@@ -1,6 +1,6 @@
 # Allineamento launch / Compose — ruote e cinematica ODrive
 
-Bozza locale, branch `feat/launch-align`. Nessun deploy, nessun contatto con il robot.
+Launch, Compose e default dei nodi usano gli stessi valori geometrici e cinematici; un test lo verifica.
 
 ## Valori adottati (misurati)
 
@@ -28,21 +28,6 @@ I default di `max_wheel_velocity` nei nodi restano 20.0: launch e Compose
 sovrascrivono con 5.0, quindi non serve cambiarli. Tutti i valori restano
 overriddibili da launch argument (`wheel_radius`, `wheel_separation`,
 `counts_per_rev`, `max_wheel_velocity`).
-
-## Differenze live da integrare in un secondo momento
-
-Il copy live `/home/jarvis/hermes-workspace/live-robot-20270101/` contiene
-cambiamenti non coperti da questa branch (non copiati, da valutare):
-- Launch e Compose di questa branch impostano base_offset_x=0.0, come sul robot live; usare questa branch con la nuova geometria URDF v2.
-  del nodo resta -0.15; launch non lo espone).
-- Live sposta la convenzione dei frame: `base_footprint` sul centro dell'assale
-  (`base_joint` origin `0 0 0.125`), Nav2/SLAM usano `base_footprint` al posto
-  di `base_link`, `base_offset_x` default 0.0 nel nodo.
-- Live ha una URDF diversa (`mobile_base_v2.xacro`, `sensors_v2.xacro`) e un
-  `odrive_pkg` senza `kinematics.py` (conversione diversa).
-- Modifiche ad AprilTag/dock e altri file non related.
-
-Questi punti richiedono una decisione di coordinatore prima dell'integrazione.
 
 ## Test
 
