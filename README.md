@@ -73,17 +73,13 @@ cp .env.example .env
 ```bash
 # Ricostruisce l'immagine con tutti i pacchetti di ros2_ws/src installati.
 # Dopo ogni modifica ai pacchetti ROS, rieseguire questo comando: niente docker cp.
-./docker/tondo.sh build drive lidar kinect nav
+./docker/tondo.sh build drive lidar kinect nav mapping3d
+
+# Ricreare i container con le nuove immagini (scegliere i profili abituali).
+./docker/tondo.sh up drive lidar kinect nav
 
 # Solo tondo-base, con tag temporaneo per un test:
 docker build -f docker/base/Dockerfile -t tondo-base:image-bake-test .
-
-# Sulla NUC: entra nel container ROS e poi ricostruisci i tag standard.
-# Kinect e RTAB-Map ereditano il workspace: ricostruiscili dopo tondo-base.
-cd ~/ros_jazzy_bridge && ./shell.sh
-source /opt/ros/jazzy/setup.bash
-docker compose -f docker/compose.yaml --profile drive build tondo_description
-docker compose -f docker/compose.yaml --profile kinect --profile mapping3d build
 
 # Start default core stack (drive + lidar)
 ./docker/tondo.sh up
@@ -111,38 +107,31 @@ Managed via `docker/compose.yaml` and `./docker/tondo.sh`:
 | `kinect` | Custom `tondo_kinect_v1` container (`libfreenect` + PortAudio) |
 | `nav` | `tondo_bringup` SLAM Toolbox + Nav2 tuned for Raspberry Pi 5 |
 | `voice` | Audio / voice I/O container hook |
-| `dev` | Shell ROS 2 Jazzy interattiva; sorgenti e install sono inclusi nell'immagine |
+| `dev` | Interactive ROS 2 Jazzy development shell with mounted `ros2_ws/src` |
 
 ### Bind mount mantenuti
 
-I sorgenti ROS non vengono più montati nei container: `tondo-base` li copia e li
-compila in `/ros2_ws`, e l'entrypoint carica `/ros2_ws/install/setup.bash`.
-Dopo le modifiche ricostruire l'immagine; `tondo-kinect` e `tondo-rtabmap`, che
-hanno `FROM tondo-base`, ereditano lo stesso workspace e vanno ricostruiti dopo
-la base.
+I container normali usano i pacchetti ROS compilati in tondo-base sotto /ros2_ws;
+l'entrypoint carica /ros2_ws/install/setup.bash. Dopo le modifiche ricostruire
+l'immagine e ricreare i container. tondo-kinect e tondo-rtabmap derivano da
+tondo-base e vanno ricostruiti dopo la base; includere i profili kinect e
+mapping3d nel comando di build.
 
-I bind mount successivi restano intenzionali:
+Restano questi bind mount intenzionali:
 
-- `odrive` e `kinect`: `/dev/bus/usb`, per seguire la riconnessione USB;
-  `kinect` monta anche `/dev/snd`; `joystick` monta `/dev/input` e `/run/udev:ro`
-  per controller e SDL; `voice` accede ad `/dev/snd`.
-- `slam_localization`, `amcl_localization`: `/maps:ro` per le mappe;
-  `rtabmap`: `/home/tondo/.ros/rtabmap` per il database persistente;
-  `map3d`: `/maps/mapping3d` per i dati di mapping.
-- `apriltag`: `docker/apriltag/prefix:/opt/apriltag:ro` contiene i binari non
-  installati nell'immagine; `docker/apriltag:/apriltag_cfg:ro` contiene script
-  e configurazione separati.
+- joystick: /dev/input e /run/udev per controller e riconnessione Bluetooth.
+- odrive e kinect: /dev/bus/usb; kinect e voice: /dev/snd.
+- slam_localization, amcl_localization e map3d: mappe; rtabmap: database persistente.
+- amcl_localization: ros2_ws/src/tondo_bringup/config/nav2_params.yaml, per modificare
+  la configurazione senza ricostruire l'immagine.
+- apriltag: docker/apriltag e docker/apriltag/prefix, con script, configurazione e
+  binari separati.
+- dev: ros2_ws/src scrivibile, solo per sviluppo interattivo.
 
-Rimossi i bind che copiano file sorgenti sopra i pacchetti installati
-(`joystick`, `amcl_localization`) e il mount dev su `/ros2_ws/src`, che nascondeva
-le sorgenti baked. Le configurazioni ed i dati esterni restano modificabili senza
-ricostruire l'immagine.
+Il joystick usa il modulo joystick_pkg.joy_supervisor installato nell'immagine:
+dopo una sua modifica ricostruire l'immagine.
 
-Note per l'integrazione con il robot: il copia live contiene modifiche non
-committed a `diff_drive_bridge`, `odrive_pkg`, `tondo_bringup` e URDF Kinect,
-più il servizio `charger` e Pacchetti Kinect/mapping assenti nella copia live.
-Questa branch conserva il codice del commit di partenza; non ha importato queste
-modifiche. Prima di deployare va deciso quali differenze live integrare.
+Prima del deploy integrare le modifiche non committate presenti sul robot.
 
 ---
 

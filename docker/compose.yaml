@@ -92,13 +92,11 @@ services:
       - /dev/input:/dev/input
       # SDL can use host udev database without making the container privileged.
       - /run/udev:/run/udev:ro
-      # The supervisor and launcher are baked into the image; rebuild after edits.
-      # Keep only the host devices needed for controller access and SDL udev data.
     device_cgroup_rules:
       - "c 13:* rmw"
     group_add:
       - "${INPUT_GID:-105}"
-    command: ["python3", "/opt/tondo/start_joystick.py"]
+    command: ["python3", "-m", "joystick_pkg.joy_supervisor"]
 
   # --- lidar ---------------------------------------------------------------
   rplidar:
@@ -171,11 +169,12 @@ services:
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     volumes:
       - ../maps:/maps:ro
+      - ../ros2_ws/src/tondo_bringup/config/nav2_params.yaml:/config/nav2_params.yaml:ro
     command: >-
       ros2 launch nav2_bringup localization_launch.py
       use_sim_time:=false autostart:=true use_composition:=False
       map:=/maps/mesiano_2.yaml
-      params_file:=/ros2_ws/install/tondo_bringup/share/tondo_bringup/config/nav2_params.yaml
+      params_file:=/config/nav2_params.yaml
 
   nav2:
     <<: *x-common
@@ -235,13 +234,11 @@ services:
     profiles: [charger]
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     # A service-level `environment` replaces (not merges) the x-common one,
-    # so the common entries are repeated here plus PYTHONPATH for the
-    # bind-mounted package.
+    # so the common entries are repeated here.
     environment:
       ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-0}"
       RMW_IMPLEMENTATION: "${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
       CYCLONEDDS_URI: file:///etc/cyclonedds.xml
-      PYTHONPATH: /opt/tondo_charger
     # Monta l'intero /dev dell'host (rslave) così il container vede di nuovo
     # l'Arduino CH340 al suo percorso by-id stabile dopo un drop/replug USB.
     # Un elenco `devices:` fisso diventerebbe obsoleto alla ri-enumerazione.
@@ -252,13 +249,7 @@ services:
         target: /dev
         bind:
           propagation: rslave
-      # Il pacchetto non è dentro tondo-base: lo si monta read-only per non
-      # dover ricostruire l'immagine. PYTHONPATH (in environment) punta a
-      # /opt/tondo_charger.
-      - type: bind
-        source: ../ros2_ws/src/tondo_charger
-        target: /opt/tondo_charger
-        read_only: true
+      # tondo_charger is baked into tondo-base; no source mount needed.
     device_cgroup_rules:
       - "c 188:* rw"
     group_add:
@@ -294,9 +285,9 @@ services:
       ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-0}"
       RMW_IMPLEMENTATION: "${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
       CYCLONEDDS_URI: file:///etc/cyclonedds.xml
-      PYTHONPATH: /opt/tondo_imu
     # Like charger, mount host /dev so the stable symlink is resolved again
     # after USB re-enumeration. Only USB serial devices (major 188) are allowed.
+    # tondo_imu is baked into tondo-base; no source mount needed.
     volumes:
       - type: bind
         source: /dev
@@ -304,10 +295,6 @@ services:
         read_only: true
         bind:
           propagation: rslave
-      - type: bind
-        source: ../ros2_ws/src/tondo_imu
-        target: /opt/tondo_imu
-        read_only: true
     device_cgroup_rules:
       - "c 188:* rw"
     group_add:
@@ -331,5 +318,6 @@ services:
     restart: 'no'
     stdin_open: true
     tty: true
-    # Sources and the installed workspace are baked in; rebuild the image after edits.
+    volumes:
+      - "../ros2_ws/src:/ros2_ws/src:rw"
     command: ["bash"]
