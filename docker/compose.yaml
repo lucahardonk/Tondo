@@ -81,6 +81,7 @@ services:
       -p nav_topic:=/cmd_vel/nav
       -p output_topic:=/diff_drive_controller/cmd_vel
       -p enable_topic:=/teleop/enable
+      -p panic_topic:=/teleop/panic
 
   joystick:
     <<: *x-common

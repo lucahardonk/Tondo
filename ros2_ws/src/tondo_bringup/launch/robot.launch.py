@@ -104,6 +104,7 @@ def generate_launch_description():
                 'nav_topic': '/cmd_vel/nav',
                 'output_topic': '/diff_drive_controller/cmd_vel',
                 'enable_topic': '/teleop/enable',
+                'panic_topic': '/teleop/panic',
                 'timeout': 0.5,
                 'rate': 20.0,
             }],

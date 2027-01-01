@@ -16,6 +16,7 @@ class TwistMuxNode(Node):
         self.declare_parameter('nav_topic', '/cmd_vel/nav')
         self.declare_parameter('output_topic', '/diff_drive_controller/cmd_vel')
         self.declare_parameter('enable_topic', '/teleop/enable')
+        self.declare_parameter('panic_topic', '/teleop/panic')
         self.declare_parameter('timeout', 0.5)
         self.declare_parameter('rate', 20.0)
         # Taking manual control (deadman pressed) cancels any running Nav2 goal,
@@ -42,6 +43,9 @@ class TwistMuxNode(Node):
         self.create_subscription(
             Bool, self.get_parameter('enable_topic').value, self._enable_callback, 10
         )
+        self.create_subscription(
+            Bool, self.get_parameter('panic_topic').value, self._panic_callback, 10
+        )
         self.timer = self.create_timer(1.0 / rate, self._publish)
         self._cancel_on_manual = bool(self.get_parameter('cancel_nav_on_manual').value)
         self._cancel_clients = [
@@ -50,7 +54,8 @@ class TwistMuxNode(Node):
         ]
         self.get_logger().info(
             f'Velocity mux ready: manual={self.get_parameter("joy_topic").value}, '
-            f'nav={self.get_parameter("nav_topic").value}, timeout={timeout}s'
+            f'nav={self.get_parameter("nav_topic").value}, '
+            f'panic={self.get_parameter("panic_topic").value}, timeout={timeout}s'
         )
 
     def _now(self):
@@ -81,6 +86,14 @@ class TwistMuxNode(Node):
         if not msg.data:
             # Do not let a stale manual command survive the release edge.
             self.logic.update_joy((0.0, 0.0), self._now())
+
+    def _panic_callback(self, msg):
+        if msg.data and not self.logic.panic:
+            self._cancel_nav_goals()
+        self.logic.set_panic(msg.data)
+        if msg.data:
+            # Publish a zero immediately, without waiting for the next timer tick.
+            self.publisher.publish(Twist())
 
     def _publish(self):
         linear, angular = self.logic.select(self._now())
