@@ -33,7 +33,7 @@ overriddibili da launch argument (`wheel_radius`, `wheel_separation`,
 
 Il copy live `/home/jarvis/hermes-workspace/live-robot-20270101/` contiene
 cambiamenti non coperti da questa branch (non copiati, da valutare):
-- Compose live: `diff_drive` aggiunge `-p base_offset_x:=0.0` (qui il default
+- Launch e Compose di questa branch impostano base_offset_x=0.0, come sul robot live; usare questa branch con la nuova geometria URDF v2.
   del nodo resta -0.15; launch non lo espone).
 - Live sposta la convenzione dei frame: `base_footprint` sul centro dell'assale
   (`base_joint` origin `0 0 0.125`), Nav2/SLAM usano `base_footprint` al posto
