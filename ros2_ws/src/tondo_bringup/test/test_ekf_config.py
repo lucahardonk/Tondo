@@ -22,7 +22,7 @@ class EkfConfigTest(unittest.TestCase):
         self.assertEqual(params['imu0'], '/imu/data')
         self.assertEqual(
             [i for i, enabled in enumerate(params['imu0_config']) if enabled],
-            [5, 11],
+            [11],
         )
 
     def test_compose_ekf_is_profile_only(self):

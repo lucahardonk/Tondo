@@ -1,81 +1,56 @@
-# Draft EKF a 2D con `robot_localization`
+# Draft EKF 2D con `robot_localization`
 
-Bozza locale, non attivata né validata sull'hardware. Il filtro usa `/odom` e
-`/imu/data` e pubblica `odom -> base_footprint`. AMCL deve pubblicare solo
-`map -> odom`.
+Bozza non attivata né validata sull'hardware. Il filtro usa `/odom` e `/imu/data` e pubblica `/odometry/filtered` e `odom -> base_footprint`. AMCL continua a pubblicare `map -> odom`.
 
-## Dipendenze e dati
+## Scelta della fusione
 
-- `diff_drive_bridge` produce `/odom`, gli encoder e `base_footprint`.
-- Il nodo Yahboom è solo sul ramo `feat/imu-yahboom` (`fe5411d`): per usarlo va
-  integrato separatamente, non copiato qui. Pubblica `/imu/data`
-  (`sensor_msgs/Imu`, QoS depth 10), frame `imu_link`, quaternion AHRS,
-  velocità angolari in rad/s e accelerazioni in m/s². Le covarianze predefinite
-  sono `0.01 I` per orientazione e giroscopio e `0.1 I` per accelerazione;
-  vanno misurate/calibrate prima di affidarsi al filtro.
-- Il ramo IMU contiene anche un TF segnaposto `base_link -> imu_link`
-  all'identità. Va sostituita con la vera geometria URDF; l'EKF richiede il TF
-  completo fino a `imu_link`.
-- Per il draft si fondono yaw assoluto AHRS (`imu0_config[5]`) e velocità
-  angolare Z (`[11]`). Il primo corregge il drift cumulativo dell'odometria;
-  il secondo descrive il movimento istantaneo. Roll, pitch e accelerazione non
-  entrano perché il robot opera sul piano e l'AHRS è già disponibile. Non si
-  fondono yaw odometrico né accelerazione lineare.
+- Ruote: `vx`, `vy` e `vyaw` di `/odom`. Il `vyaw` delle ruote ha una varianza maggiore e resta utile se l'IMU si scollega.
+- IMU: solo velocità angolare Z. Non si usa lo yaw assoluto dell'AHRS, perché in casa i motori e le parti metalliche disturbano il magnetometro e perché l'orientamento iniziale dell'IMU sposterebbe `odom`. L'orientamento assoluto resta compito di AMCL.
+- Non si usano roll, pitch e accelerazioni lineari. Filtro in modalità 2D.
+- `diff_drive_bridge` ora pubblica covarianze diverse da zero. Valori iniziali da tarare: varianza `vx` e `vy` 0,01; `vyaw` ruote 0,04; giroscopio IMU 0,01 (default di `tondo_imu`).
 
-## Attivazione (dopo l'integrazione IMU)
+## Dipendenze e geometria
 
-Sul NUC, nel container ROS Jazzy:
+- Il nodo Yahboom è sul ramo separato `feat/imu-yahboom` (`fe5411d`) e va integrato prima dell'uso. Frame `imu_link`, QoS depth 10.
+- `imu_link` è un segnaposto: fissare l'IMU al telaio, con gli assi REP-103, e aggiornare l'URDF. L'EKF richiede il TF fino a `imu_link`. Se il ramo IMU non contiene `imu_link` nell'URDF v2, aggiungerlo lì.
+- Geometria misurata: raggio ruota 0,11 m, interasse 0,41 m, `base_link` a 0,11 m sopra `base_footprint`.
+- Catena: `map -> odom -> base_footprint -> base_link -> robot_center -> sensori`.
+- Nella copia live del robot, URDF v2 e `base_offset_x=0.0` sono già aggiornati. Questo ramo parte da main: al momento dell'integrazione conservare quelle modifiche live.
+
+## Attivazione sul robot (dopo l'integrazione IMU)
+
+Sul robot, insieme al profilo IMU:
+
+    ./docker/tondo.sh up drive lidar kinect nav imu ekf
+
+Con il profilo `ekf`, `docker/tondo.sh` imposta automaticamente `PUBLISH_ODOM_TF=false`, così solo l'EKF pubblica `odom -> base_footprint`. Se si usa direttamente `docker compose`, impostare la variabile a mano:
+
+    cd docker
+    PUBLISH_ODOM_TF=false docker compose --profile drive --profile imu --profile ekf up -d
+
+Per tornare alla sola odometria delle ruote, fermare il servizio EKF e avviare senza profilo `ekf`: `publish_odom_tf` torna `true`. Il profilo `all` non attiva l'EKF.
+
+## Test
+
+Registrare durante le prove `/odom`, `/imu/data`, `/odometry/filtered`, `/amcl_pose`, `/tf` e `/tf_static`, per confrontare gli stessi movimenti.
+
+Dal NUC, nel container ROS Jazzy:
 
     cd ~/ros_jazzy_bridge
     ./shell.sh
     source /opt/ros/jazzy/setup.bash
-    source /ros2_ws/install/setup.bash
-    ros2 launch tondo_bringup ekf.launch.py
-
-Nel Compose il servizio `ekf` richiede il profilo `ekf`, disattivato di default:
-
-    PUBLISH_ODOM_TF=false docker compose --profile drive --profile ekf up -d
-
-Il Compose non include il driver IMU: esso deve essere aggiunto dal ramo IMU.
-Con EKF attivo `diff_drive` riceve `publish_odom_tf:=false`; con EKF spento il
-parametro resta `true`, quindi il comportamento precedente è invariato. Non
-lasciare mai due publisher sullo stesso TF.
-
-## Geometria e integrazioni live da verificare
-
-La geometria richiesta è raggio ruota 0,11 m, passo ruote 0,41 m e
-`base_link` 0,11 m sopra `base_footprint`. La copia live contiene però anche:
-raggio/passo già impostati in Compose, `base_offset_x:=0.0`, URDF con
-`base_footprint -> base_link` a `xyz="0 0 0.125"` (non 0,11), Nav2
-`robot_base_frame: base_footprint` (tranne `bt_navigator`, ancora `base_link`)
-e una versione URDF più recente (`*_v2`, senz'IMU). Queste differenze non sono
-state copiate in questo ramo.
-
-Prima dell'attivazione occorre concordare il centro di rotazione reale,
-correggere l'altezza nel TF IMU/URDF e uniformare i frame di Nav2. La catena
-attesa è `map -> odom -> base_footprint -> base_link -> robot_center ->
-sensori`; non aggiungere `map -> base_footprint`.
-
-## Test sul robot (solo dopo revisione)
-
-Con EKF attivo verificare una sola origine per `odom -> base_footprint`:
-
     ros2 topic echo /odom --once
     ros2 topic echo /imu/data --once
-    ros2 run tf2_tools view_frames
-    ros2 topic hz /tf
+    ros2 topic echo /odometry/filtered --once
+    ros2 topic echo /amcl_pose --once
+    ros2 run tf2_ros tf2_echo map base_footprint
+    ros2 run tf2_ros tf2_echo odom base_footprint
 
-1. **Rotazione in luogo:** ruotare di circa 90°, fermarsi, attendere 5 s.
-   Confrontare lo yaw integrato di `/odom` con yaw di `/imu/data`; l'EKF non
-   deve derivare dopo la fermata. Misurare errore angolare e tempo di
-   assestamento.
-2. **Linea retta:** percorrere circa 1 m e fermarsi. Confrontare `/odom` grezzo,
-   `/odometry/filtered` e TF; verificare assenza di deriva laterale e di salto
-   quando si ferma.
-3. **Odometria vs EKF vs AMCL:** con AMCL attivo (`map -> odom`), confrontare
-   `map -> base_footprint` e `/odometry/filtered` durante rotation e linea
-   retta. AMCL può correggere la posizione globale; l'EKF resta in `odom`.
+Prima di muoversi controllare con `ros2 run tf2_tools view_frames` che ci sia un solo `odom -> base_footprint`.
 
-Criteri iniziali: nessun TF duplicato, messaggi regolari, nessun salto > 0,2 m
-o > 15° senza movimento, errore finale yaw entro 5° e deriva a fermo entro
-2° in 10 s. Sono soglie da confermare, non un risultato già misurato.
+1. **Rotazione in luogo:** ruotare col joystick di 90° e poi di 360°, a sinistra e a destra, segnando l'orientamento iniziale e finale sul pavimento. Confrontare la variazione di yaw di ogni sorgente con quella reale e controllare che la posizione resti quasi ferma.
+2. **Linea retta:** percorrere 1–2 m misurati col metro. Confrontare la distanza percorsa e la deriva laterale.
+3. **Odometria vs EKF vs AMCL:** confrontare le variazioni rispetto all'inizio della registrazione. `/odom` e `/odometry/filtered` sono in `odom`; `/amcl_pose` e `map -> base_footprint` sono in `map`, quindi confrontare spostamenti e rotazioni relativi, non le coordinate assolute. In RViz lo scan del lidar deve restare fermo sui muri durante la rotazione.
+4. **Da fermo:** lasciare il robot fermo 10 s e verificare che la posa non derivi.
+
+Criteri iniziali da confermare: nessun TF duplicato, nessun salto > 0,2 m o > 15° da fermo, errore finale yaw entro 5°, deriva a fermo entro 2° in 10 s.

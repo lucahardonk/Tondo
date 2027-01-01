@@ -226,6 +226,11 @@ class DiffDriveBridge(Node):
         odom.twist.twist.linear.x = distance_center / dt
         odom.twist.twist.angular.z = delta_theta / dt
         odom.twist.twist.linear.y = self.base_offset_x * delta_theta / dt
+        # Nonzero initial variances for sensor fusion; tune on the robot.
+        for index, value in enumerate((0.01, 0.01, 1e6, 1e6, 1e6, 0.01)):
+            odom.pose.covariance[index * 7] = value
+        for index, value in enumerate((0.01, 0.01, 1e6, 1e6, 1e6, 0.04)):
+            odom.twist.covariance[index * 7] = value
         self.odom_pub.publish(odom)
         if self.publish_odom_tf:
             self.publish_tf(current_time)
