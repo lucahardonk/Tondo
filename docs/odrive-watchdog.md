@@ -1,6 +1,6 @@
 # ODrive watchdog
 
-Bozza locale, non deployata.
+Attivo dal 2027-01-02, testato sul robot (crash con docker kill: motori in idle entro 0,5 s; riconnessione in closed loop ok).
 
 - `docker/compose.yaml` attiva `watchdog_timeout:=0.5`: il timer del feeder
   scatta ogni 0,1 s, con margine per il timeout.
