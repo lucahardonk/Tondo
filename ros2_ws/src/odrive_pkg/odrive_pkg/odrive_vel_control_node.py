@@ -1,6 +1,7 @@
 """ODrive velocity control and encoder telemetry for Tondo."""
 
 import logging
+import math
 import threading
 import time
 
@@ -62,6 +63,17 @@ class ODriveVelocityController(Node):
         self.serial_number = str(self.get_parameter('serial_number').value).strip().upper() or None
         self.watchdog_timeout = float(self.get_parameter('watchdog_timeout').value)
         self.status_log = bool(self.get_parameter('status_log').value)
+        self.declare_parameter('battery_publish_rate', 1.0)
+        self.battery_publish_rate = float(self.get_parameter('battery_publish_rate').value)
+        if not math.isfinite(self.battery_publish_rate) or self.battery_publish_rate <= 0.0:
+            raise ValueError('battery_publish_rate must be finite and > 0')
+        for name, default in (('encoder_publish_rate', 50.0),
+                              ('temperature_publish_rate', 1.0)):
+            self.declare_parameter(name, default)
+            value = float(self.get_parameter(name).value)
+            if not math.isfinite(value) or value <= 0.0:
+                raise ValueError('%s must be finite and > 0' % name)
+            setattr(self, name, value)
         self.add_on_set_parameters_callback(self._on_params)
         self.odrv = None
         self.desired_state = 'closed_loop'
@@ -81,8 +93,13 @@ class ODriveVelocityController(Node):
         self.left_temp_pub = self.create_publisher(Float32, '/left_wheel/temperature', 10)
         self.right_temp_pub = self.create_publisher(Float32, '/right_wheel/temperature', 10)
         self.battery_pub = self.create_publisher(Float32, '/battery/voltage', 10)
-        self.timer = self.create_timer(0.1, self.publish_sensor_data)
+        self.timer = self.create_timer(
+            1.0 / self.encoder_publish_rate, self.publish_sensor_data)
+        self.temperature_timer = self.create_timer(
+            1.0 / self.temperature_publish_rate, self.publish_temperatures)
         self.status_timer = self.create_timer(1.0, self.check_axis_state)
+        self.battery_timer = self.create_timer(
+            1.0 / self.battery_publish_rate, self.publish_battery_voltage)
         self._last_vel = {}
         self._wd_stop = threading.Event()
         self._wd_thread = threading.Thread(target=self._watchdog_loop, daemon=True)
@@ -359,11 +376,25 @@ class ODriveVelocityController(Node):
         right_position = self.odrv.axis1.encoder.pos_estimate * right_multiplier
         self.left_encoder_pub.publish(Float32(data=left_position))
         self.right_encoder_pub.publish(Float32(data=right_position))
-        left_temp = float(self.odrv.axis0.fet_thermistor.temperature)
-        right_temp = float(self.odrv.axis1.fet_thermistor.temperature)
-        self.left_temp_pub.publish(Float32(data=left_temp))
-        self.right_temp_pub.publish(Float32(data=right_temp))
-        self.battery_pub.publish(Float32(data=float(self.odrv.vbus_voltage)))
+
+    def publish_temperatures(self):
+        if self.odrv is None:
+            return
+        try:
+            left_temp = float(self.odrv.axis0.fet_thermistor.temperature)
+            right_temp = float(self.odrv.axis1.fet_thermistor.temperature)
+            self.left_temp_pub.publish(Float32(data=left_temp))
+            self.right_temp_pub.publish(Float32(data=right_temp))
+        except Exception as exc:
+            self._lost(exc)
+
+    def publish_battery_voltage(self):
+        if self.odrv is None:
+            return
+        try:
+            self.battery_pub.publish(Float32(data=float(self.odrv.vbus_voltage)))
+        except Exception as exc:
+            self._lost(exc)
 
     def stop(self):
         if self.odrv is not None:

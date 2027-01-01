@@ -55,6 +55,9 @@ services:
       -p vel_gain:=30.0
       -p vel_integrator_gain:=150.0
       -p wheel_radius:=0.11
+      -p battery_publish_rate:=1.0
+      -p encoder_publish_rate:=50.0
+      -p temperature_publish_rate:=1.0
 
   diff_drive:
     <<: *x-common
@@ -65,6 +68,8 @@ services:
       -p wheel_radius:=0.11
       -p wheel_separation:=0.41
       -p base_offset_x:=0.0
+      -p rate:=50.0
+      -p command_publish_rate:=20.0
 
   twist_mux:
     <<: *x-common
@@ -279,6 +284,7 @@ services:
       -p charging_hysteresis_v:=${TONDO_CHARGER_CHARGING_HYSTERESIS_V:-1.0}
       -p charging_hysteresis_a:=${TONDO_CHARGER_CHARGING_HYSTERESIS_A:-0.05}
       -p charging_debounce_s:=${TONDO_CHARGER_CHARGING_DEBOUNCE_S:-1.0}
+      -p battery_publish_rate:=1.0
 
   # --- imu (Yahboom 10-axis IMU, 100 Hz) -----------------------------------
   imu:
@@ -316,6 +322,8 @@ services:
       -p port:=${TONDO_IMU_DEVICE:-/dev/serial/by-path/pci-0000:00:14.0-usb-0:2:1.0-port0}
       -p baud:=${TONDO_IMU_BAUD:-115200}
       -p rate:=${TONDO_IMU_RATE:-100}
+      -p mag_rate:=10
+      -p pressure_rate:=10
       -p frame_id:=${TONDO_IMU_FRAME_ID:-imu_link}
 
   # --- dev -----------------------------------------------------------------

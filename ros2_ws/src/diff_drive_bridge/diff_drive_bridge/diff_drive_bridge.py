@@ -8,6 +8,7 @@ robot_state_publisher publishes the URDF joints from /joint_states.
 """
 
 import math
+import time
 
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -30,7 +31,8 @@ class DiffDriveBridge(Node):
         # (the rotation centre). base_footprint sits at the chassis centre,
         # 0.15 m behind the axle.
         self.declare_parameter('base_offset_x', 0.0)
-        self.declare_parameter('rate', 20.0)
+        self.declare_parameter('rate', 50.0)
+        self.declare_parameter('command_publish_rate', 20.0)
         self.declare_parameter('command_timeout', 0.5)
 
         self.wheel_radius = float(self.get_parameter('wheel_radius').value)
@@ -44,6 +46,10 @@ class DiffDriveBridge(Node):
             raise ValueError('wheel dimensions and rate must be positive')
         if self.command_timeout <= 0:
             raise ValueError('command_timeout must be positive')
+        command_rate = float(self.get_parameter('command_publish_rate').value)
+        if not math.isfinite(rate) or not math.isfinite(command_rate) or command_rate <= 0:
+            raise ValueError('publish rates must be finite and positive')
+        self._odom_fallback_timeout = max(0.1, 2.0 / rate)
 
         self.tf_broadcaster = TransformBroadcaster(self)
         self.odom_pub = self.create_publisher(Odometry, '/odom', 10)
@@ -72,7 +78,12 @@ class DiffDriveBridge(Node):
         self.odom_x = 0.0
         self.odom_y = 0.0
         self.odom_theta = 0.0
-        self.timer = self.create_timer(1.0 / rate, self.update_and_publish)
+        self._left_new = False
+        self._right_new = False
+        self._last_odom_mono = time.monotonic()
+        # Odometry normally follows each new pair of encoder samples.
+        self.timer = self.create_timer(1.0 / rate, self._odom_fallback)
+        self.command_timer = self.create_timer(1.0 / command_rate, self.publish_commands)
         self.get_logger().info(
             f'Diff-drive bridge: radius={self.wheel_radius}m, '
             f'separation={self.wheel_separation}m, base={self.base_frame_id}'
@@ -87,9 +98,36 @@ class DiffDriveBridge(Node):
 
     def left_encoder_callback(self, msg):
         self.left_encoder = float(msg.data)
+        self._left_new = True
+        self._on_encoder()
 
     def right_encoder_callback(self, msg):
         self.right_encoder = float(msg.data)
+        self._right_new = True
+        self._on_encoder()
+
+    def _on_encoder(self):
+        if self._left_new and self._right_new:
+            self.update_and_publish()
+
+    def _odom_fallback(self):
+        # Keep TF alive if encoder messages stop arriving.
+        if time.monotonic() - self._last_odom_mono >= self._odom_fallback_timeout:
+            self.update_and_publish()
+
+    def publish_commands(self):
+        if not self.encoders_initialized:
+            return
+        current_time = self.get_clock().now()
+        command_is_fresh = (
+            (current_time - self.last_cmd_time).nanoseconds * 1e-9
+            <= self.command_timeout
+        )
+        if not command_is_fresh:
+            self.left_cmd = 0.0
+            self.right_cmd = 0.0
+        self.left_cmd_pub.publish(Float32(data=self.left_cmd))
+        self.right_cmd_pub.publish(Float32(data=self.right_cmd))
 
     def publish_tf(self, current_time):
         transform = TransformStamped()
@@ -118,6 +156,8 @@ class DiffDriveBridge(Node):
 
     def update_and_publish(self):
         current_time = self.get_clock().now()
+        self._left_new = False
+        self._right_new = False
         if self.left_encoder is None or self.right_encoder is None:
             # Wait for real encoder readings, otherwise the first delta is the
             # whole accumulated ODrive count and odom jumps away from zero.
@@ -137,16 +177,7 @@ class DiffDriveBridge(Node):
         self.last_left_encoder = self.left_encoder
         self.last_right_encoder = self.right_encoder
         self.last_time_encoders = current_time
-
-        command_is_fresh = (
-            (current_time - self.last_cmd_time).nanoseconds * 1e-9
-            <= self.command_timeout
-        )
-        if not command_is_fresh:
-            self.left_cmd = 0.0
-            self.right_cmd = 0.0
-        self.left_cmd_pub.publish(Float32(data=self.left_cmd))
-        self.right_cmd_pub.publish(Float32(data=self.right_cmd))
+        self._last_odom_mono = time.monotonic()
 
         # Encoder messages are already metres at the wheel perimeter.
         left_distance = delta_left

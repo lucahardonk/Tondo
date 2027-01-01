@@ -132,7 +132,7 @@ local_costmap:
       transform_tolerance: 0.5
       use_sim_time: false
       update_frequency: 5.0
-      publish_frequency: 2.0
+      publish_frequency: 3.0
       global_frame: odom
       robot_base_frame: base_footprint
       rolling_window: true
@@ -169,7 +169,7 @@ global_costmap:
       transform_tolerance: 0.5
       use_sim_time: false
       update_frequency: 5.0
-      publish_frequency: 1.0
+      publish_frequency: 3.0
       global_frame: map
       robot_base_frame: base_footprint
       footprint: "[[0.10, 0.225], [0.10, -0.225], [-0.40, -0.225], [-0.40, 0.225]]"

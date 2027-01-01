@@ -46,6 +46,8 @@ class YahboomImuNode(Node):
         self.declare_parameter('dev_mount', '')
         self.declare_parameter('baud', 115200)
         self.declare_parameter('rate', 100)  # module output rate, 10..100 Hz
+        self.declare_parameter('mag_rate', 10)
+        self.declare_parameter('pressure_rate', 10)
         self.declare_parameter('frame_id', 'imu_link')
         self.declare_parameter('set_rate', True)
         self.declare_parameter('reconnect_delay', 2.0)
@@ -92,6 +94,14 @@ class YahboomImuNode(Node):
         self._validate_covariances()
         if not 10 <= self.rate <= 100:
             raise ValueError('rate must be between 10 and 100 Hz')
+        self.mag_rate = self.get_parameter('mag_rate').value
+        self.pressure_rate = self.get_parameter('pressure_rate').value
+        for name, value in (('mag_rate', self.mag_rate),
+                            ('pressure_rate', self.pressure_rate)):
+            if not 1 <= value <= 100:
+                raise ValueError('%s must be between 1 and 100 Hz' % name)
+        self._mag_acc = 0
+        self._pressure_acc = 0
 
         self.imu_pub = self.create_publisher(Imu, '/imu/data', 10)
         self.mag_pub = self.create_publisher(MagneticField, '/imu/mag', 10)
@@ -225,7 +235,11 @@ class YahboomImuNode(Node):
         kind = sample['type']
         if kind == 'raw':
             self._raw = sample
-            self._publish(imu=self._quat is not None, mag=True)
+            self._mag_acc += self.mag_rate
+            publish_mag = self._mag_acc >= self.rate
+            if publish_mag:
+                self._mag_acc = max(0, self._mag_acc - self.rate)
+            self._publish(imu=self._quat is not None, mag=publish_mag)
         elif kind == 'quat':
             q = (sample['w'], sample['x'], sample['y'], sample['z'])
             norm = math.sqrt(sum(v * v for v in q))
@@ -237,7 +251,10 @@ class YahboomImuNode(Node):
                 self._publish(imu=True)
         elif kind == 'baro':
             self._pressure = sample['pressure_pa']
-            self._publish(pressure=True)
+            self._pressure_acc += self.pressure_rate
+            if self._pressure_acc >= self.rate:
+                self._pressure_acc = max(0, self._pressure_acc - self.rate)
+                self._publish(pressure=True)
 
     def _publish(self, imu=False, mag=False, pressure=False):
         stamp = self.get_clock().now().to_msg()

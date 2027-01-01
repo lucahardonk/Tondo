@@ -60,7 +60,8 @@ def generate_launch_description():
                 'odom_frame_id': 'odom',
                 'base_frame_id': 'base_footprint',
                 'command_timeout': 0.5,
-                'rate': 20.0,
+                'rate': 50.0,
+                'command_publish_rate': 20.0,
             }],
         ),
         Node(

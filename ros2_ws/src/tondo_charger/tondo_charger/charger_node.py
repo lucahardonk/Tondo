@@ -42,7 +42,7 @@ STALE_S = 2.0          # no valid data for this long -> STALE / not charging
 ID_RETRY_S = 1.0       # re-request ID shortly after open (Arduino resets on open)
 ID_PERIOD_S = 5.0      # periodic ID request period
 DIAG_PERIOD_S = 1.0    # diagnostics at 1 Hz
-DATA_PERIOD_S = 0.1    # data topics at 10 Hz
+DATA_PERIOD_S = 1.0    # data topics at 1 Hz (default)
 BACKOFF_MIN_S = 1.0
 BACKOFF_MAX_S = 10.0
 READ_TIMEOUT_S = 0.5   # short read timeout in the serial thread
@@ -79,6 +79,10 @@ class TondoChargerNode(Node):
         self.declare_parameter('charging_hysteresis_v', 1.0)
         self.declare_parameter('charging_hysteresis_a', 0.05)
         self.declare_parameter('charging_debounce_s', 1.0)
+        self.declare_parameter('battery_publish_rate', 1.0 / DATA_PERIOD_S)
+        battery_rate = float(self.get_parameter('battery_publish_rate').value)
+        if not math.isfinite(battery_rate) or battery_rate <= 0.0:
+            raise ValueError('battery_publish_rate must be finite and > 0')
 
         # The CLI --port flag overrides the ROS parameter when given.
         self._port = cli_port if cli_port else self.get_parameter('port').value
@@ -152,7 +156,7 @@ class TondoChargerNode(Node):
             self._pub_diag = self.create_publisher(DiagnosticArray, '/diagnostics', qos)
             # Latched: late subscribers get the initial state immediately.
             self._publish_charging(False)
-            self.create_timer(DATA_PERIOD_S, self._publish_data)
+            self.create_timer(1.0 / battery_rate, self._publish_data)
             self.create_timer(DIAG_PERIOD_S, self._publish_diag)
 
         self.get_logger().info(
