@@ -472,76 +472,8 @@ class TondoDockNode(Node):
                 '(required x >= 0.25m and |y| <= 0.3*x)'
             )
             return False
-        anchor = getattr(self, '_last_raw', None)
         self._set_state('APPROACHING', reason)
-        self.anchor = anchor if anchor is not None and anchor[1] is not None else None
         return True
-
-    # --- Path: arc for the rear point (base_rear_footprint) to base_rear_footprint_docked, in dock frame ---
-    def _plan_path(self, x0, y0, yaw0):
-        self.anchor = getattr(self, '_last_raw', None)
-        ls = max(0.0, min(0.30, 0.5 * x0))          # final straight segment on the dock axis
-        dist = math.hypot(x0 - ls, y0)
-        T = max(dist, 0.05)
-        t0x, t0y = -math.cos(yaw0) * T, -math.sin(yaw0) * T   # start: backwards along the robot
-        t1x, t1y = -T, 0.0                                     # end: along -x (into the dock)
-        pts = []
-        n = max(int(dist / 0.01), 2)
-        for i in range(n + 1):
-            u = i / n
-            h00 = 2 * u ** 3 - 3 * u ** 2 + 1
-            h10 = u ** 3 - 2 * u ** 2 + u
-            h01 = -2 * u ** 3 + 3 * u ** 2
-            h11 = u ** 3 - u ** 2
-            pts.append((h00 * x0 + h10 * t0x + h01 * ls + h11 * t1x,
-                        h00 * y0 + h10 * t0y + h11 * t1y))
-        m = max(int(ls / 0.01), 1)
-        for i in range(1, m + 1):
-            pts.append((ls * (1.0 - i / m), 0.0))
-        cum = [0.0]
-        for i in range(1, len(pts)):
-            cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
-        self.path = (pts, cum)
-        self.path_idx = 0
-        self._log(f'[PATH] arc from rear x={x0*100:.1f}cm y={y0*100:.1f}cm yaw={math.degrees(yaw0):.1f}deg, '
-                  f'length {cum[-1]:.2f}m, straight {ls:.2f}m')
-
-    def _path_track(self, x, y, yaw):
-        if getattr(self, 'path', None) is None:
-            self._plan_path(x, y, yaw)
-        pts, cum = self.path
-        best, bd = self.path_idx, 1e9
-        for i in range(self.path_idx, min(self.path_idx + 80, len(pts))):
-            d = math.hypot(pts[i][0] - x, pts[i][1] - y)
-            if d < bd:
-                best, bd = i, d
-        self.path_idx = best
-        self.path_cte = bd
-        rem = cum[-1] - cum[best]
-        self.path_rem = rem
-        ld = clamp(0.5 * rem, 0.04, 0.15)
-        j = best
-        while j < len(pts) - 1 and cum[j] - cum[best] < ld:
-            j += 1
-        tx, ty = pts[j]
-        if j == len(pts) - 1:  # past the end: aim slightly beyond the docked point on the axis
-            tx -= max(0.0, ld - (cum[-1] - cum[best]))
-        dx, dy = tx - x, ty - y
-        nrm = math.hypot(dx, dy)
-        if nrm < 1e-4:
-            return 0.0, 0.0
-        speed = clamp(0.6 * rem, self.v_min, self.v_max)
-        vx, vy = speed * dx / nrm, speed * dy / nrm
-        c, sn = math.cos(yaw), math.sin(yaw)
-        bx = c * vx + sn * vy          # body-frame velocity wanted for the rear point
-        by = -sn * vx + c * vy
-        v = bx
-        w = by / self.cp_x             # off-axle point: p_dot_body = (v, cp_x * w)
-        if abs(w) > self.w_max:
-            k = self.w_max / abs(w)
-            v *= k
-            w *= k
-        return v, w
 
     def _start_final_verification(self, reason: str):
         self._publish_stop()
@@ -563,8 +495,6 @@ class TondoDockNode(Node):
         old = self.state
         self.state = new_state
         self._stall_ref = None
-        self.path = None
-        self.anchor = None
         self.last_dock_tag_pose = None
         self.last_dock_tag_received = 0.0
         self.state_enter_t = time.monotonic()
