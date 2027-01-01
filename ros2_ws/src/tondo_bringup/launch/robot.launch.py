@@ -23,6 +23,8 @@ def generate_launch_description():
     enable_rviz = LaunchConfiguration('enable_rviz')
     wheel_radius = LaunchConfiguration('wheel_radius')
     wheel_separation = LaunchConfiguration('wheel_separation')
+    counts_per_rev = LaunchConfiguration('counts_per_rev')
+    max_wheel_velocity = LaunchConfiguration('max_wheel_velocity')
 
     return LaunchDescription([
         DeclareLaunchArgument('lidar_device', default_value='/dev/tondo_lidar'),
@@ -35,6 +37,9 @@ def generate_launch_description():
         DeclareLaunchArgument('enable_rviz', default_value='false'),
         DeclareLaunchArgument('wheel_radius', default_value='0.11'),
         DeclareLaunchArgument('wheel_separation', default_value='0.41'),
+        # ODrive firmware 0.5.x reports turns: 1 turn per revolution.
+        DeclareLaunchArgument('counts_per_rev', default_value='1.0'),
+        DeclareLaunchArgument('max_wheel_velocity', default_value='5.0'),
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -70,7 +75,8 @@ def generate_launch_description():
             parameters=[{
                 'device': odrive_device,
                 'wheel_radius': wheel_radius,
-                'max_wheel_velocity': 20.0,
+                'counts_per_rev': counts_per_rev,
+                'max_wheel_velocity': max_wheel_velocity,
                 'left_wheel/direction': 1.0,
                 'right_wheel/direction': 1.0,
             }],

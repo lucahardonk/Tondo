@@ -3,7 +3,8 @@
 import math
 
 
-DEFAULT_COUNTS_PER_REV = 90.0
+# ODrive firmware 0.5.x reports turns, not encoder counts: 1 turn per revolution.
+DEFAULT_COUNTS_PER_REV = 1.0
 
 
 def linear_to_counts(
