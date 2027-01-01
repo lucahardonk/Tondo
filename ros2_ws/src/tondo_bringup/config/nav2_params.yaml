@@ -257,7 +257,6 @@ smoother_server:
       tolerance: 1.0e-2
       max_its: 1000
       do_reflection: true
-      refinement_num: 2
 
 behavior_server:
   ros__parameters:
@@ -323,8 +322,6 @@ behavior_server_local_costmap:
           inf_is_valid: true
           marking: true
           data_type: LaserScan
-          raytrace_max_range: 8.0
-          raytrace_min_range: 0.0
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
         cost_scaling_factor: 25.0
