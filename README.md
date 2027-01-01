@@ -198,7 +198,7 @@ Il servizio `charger` (profilo `charger`) non ricostruisce l'immagine: il pacche
 - [ ] Verify charger calibration with a multimeter (battery A1 and charger A2 on and off the dock, ACS712 zero on A0); values currently assumed A1/1024*30+1.1, same for A2, ACS712 20A zero 2.5 V.
 - [ ] Charger monitor readings wrong at first deploy (2027-01-01): charger 17.1 V (A2 2.67 V) -> charging=false, current 13.2 A at standstill (A0 3.85 V); battery OK (24.85 V vs ODrive 25.0). Check wiring/floating pins and ACS712 zero, then set TONDO_CHARGER_* in .env. Board is a Mega 2560: flash with FQBN=arduino:avr:mega:cpu=atmega2560 (build_flash.sh defaults to Uno).
 - [ ] Yahboom IMU (from branch feat/imu-yahboom fe5411d): now deployed permanently via USB at 100 Hz as compose service imu, with tondo_imu and imu_link in URDF v2; remaining: 6 vs 9-axis fusion.
-- [ ] IMU: install udev rule ~/imu_demo/99-tondo-imu.rules (root) and switch to /dev/tondo_imu.
+- [ ] IMU: install udev rule ros2_ws/src/tondo_imu/udev/99-tondo-imu.rules (root) and switch to /dev/tondo_imu.
 - [x] IMU mount pose (2027-01-01): case on the upper plate against the lidar mount, USB-C to the right; foro_D (0.1876, -0.010, 0.118), yaw -pi/2; imu_link about (0.163, 0.012, 0.122).
 - [ ] Test the speaker (audio output on the robot).
 - [ ] IMU barometer: use /imu/pressure (Pa) to estimate which floor the robot is on (reference pressure per floor, drift compensation); later.

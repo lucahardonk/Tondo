@@ -242,7 +242,7 @@ The current device is the stable by-path link for the IMU USB port:
 
 ### Switching to /dev/tondo_imu
 
-1. As root, copy `/home/tondo/imu_demo/99-tondo-imu.rules` to `/etc/udev/rules.d/99-tondo-imu.rules`,
+1. As root, copy `/home/tondo/Tondo/ros2_ws/src/tondo_imu/udev/99-tondo-imu.rules` to `/etc/udev/rules.d/99-tondo-imu.rules`,
    run `udevadm control --reload-rules`, and replug only the IMU (or reboot).
 2. Check that `ls -l /dev/tondo_imu` points to the same device as the by-path link.
 3. In `~/Tondo/.env`, set `TONDO_IMU_DEVICE=/dev/tondo_imu`.
