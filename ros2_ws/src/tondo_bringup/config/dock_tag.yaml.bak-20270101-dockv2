@@ -1,0 +1,28 @@
+# Dock AprilTag reference registered on 2027-01-01 with the robot docked at home_dock.
+# Tag: AprilTag 36h11, id 0, black edge 5 cm, on the wall in front of the dock.
+# Averages over ~57 detections (std: x 4 mm, y 0.3 mm, z 6 mm).
+dock_tag_reference:
+  tag_family: tag36h11
+  tag_id: 0
+  tag_size: 0.05
+  map_to_dock_tag:
+    translation: [1.3245, 0.0441, 0.7117]
+    rotation_xyzw: [-0.50103, -0.42548, 0.49738, 0.56616]
+    rpy_deg: [-82.19, 0.95, 81.77]
+  camera_link_optical_to_dock_tag:
+    translation: [0.0386, 0.0705, 1.4716]
+    rotation_xyzw: [-0.00415, -0.99631, 0.0631, 0.05806]
+    distance: 1.4738
+  base_link_to_dock_tag:
+    translation: [1.3606, -0.0386, 0.7117]
+  home_dock:
+    frame: map
+    pose: [-0.0342, 0.1260, 3.1097]
+  # dock_tag -> home_dock (dock frame: x points into the dock, yaw 3.1097 in map)
+  dock_tag_to_home_dock:
+    translation: [-0.101631, 0.891207, 1.246909]
+    rotation_matrix_row_major: [-0.111525, -0.993633, -0.016614,
+                                0.136882, 0.001210, -0.990598,
+                                0.984300, -0.112761, 0.135864]
+  # home_dock -> dock_tag expressed in the dock frame
+  home_dock_to_dock_tag_in_dock_frame: [-1.3606, 0.0385, 0.7117]

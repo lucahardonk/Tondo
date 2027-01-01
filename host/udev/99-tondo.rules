@@ -1,0 +1,58 @@
+# /etc/udev/rules.d/99-tondo.rules
+#
+# Static device permissions for the Tondo robot peripherals on Raspberry Pi 5.
+#
+# Install with host/setup_pi5.sh (copies this file to /etc/udev/rules.d/ and
+# reloads udev). Every rule is a plain permission rule: no program calls, so
+# replugging a device never blocks the udev queue.
+#
+# Groups referenced here must exist on the host (setup_pi5.sh adds the target
+# user to all of them):
+#   dialout  - serial / USB-UART adapters (RPLIDAR, ODrive serial console)
+#   plugdev  - raw libusb access (ODrive DFU/bootloader, Kinect)
+#   input    - joysticks and gamepads
+#
+# High-numbered "99" prefix: applied last, so these rules win over the
+# distribution defaults shipped in /lib/udev/rules.d.
+
+# -----------------------------------------------------------------------------
+# ODrive v3.6 motor controller
+# -----------------------------------------------------------------------------
+# One identity (1209:0d32), two device nodes: the raw USB device under
+# /dev/bus/usb (used by the ODrive Python tools over libusb) and the CDC-ACM
+# serial node under /dev/ttyACM*. Both are world-writable because libusb cannot
+# use a group-restricted node without root.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0d32", MODE="0666", GROUP="plugdev"
+KERNEL=="ttyACM[0-9]*", SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0d32", MODE="0666", GROUP="dialout"
+
+# -----------------------------------------------------------------------------
+# Slamtec RPLIDAR (CP2102 USB-to-UART bridge)
+# -----------------------------------------------------------------------------
+# SYMLINK gives the lidar a stable name (/dev/rplidar) so the launch files do
+# not have to guess which /dev/ttyUSB* number the adapter got after a reboot or
+# a replug alongside other FTDI/CP210x devices.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="rplidar", MODE="0666", GROUP="dialout"
+
+# -----------------------------------------------------------------------------
+# Microsoft Kinect v1 (Xbox NUI) - three separate USB devices on one cable
+# -----------------------------------------------------------------------------
+# libfreenect needs direct libusb access to all three interfaces, so the nodes
+# must be usable without root. gspca_kinect is blacklisted in
+# /etc/modprobe.d/blacklist-kinect.conf; otherwise the V4L2 driver claims the
+# camera interface first and libfreenect cannot open the device.
+
+# Camera sensor
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ae", MODE="0666", GROUP="plugdev"
+
+# Motor / tilt axis / LED
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02b0", MODE="0666", GROUP="plugdev"
+
+# 4-microphone audio array
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ad", MODE="0666", GROUP="plugdev"
+
+# -----------------------------------------------------------------------------
+# Joystick / gamepad (teleop)
+# -----------------------------------------------------------------------------
+# /dev/input/js* is owned by root:input by default; group read/write is enough
+# for the teleop node, so no world-writable node is needed here.
+KERNEL=="js[0-9]*", SUBSYSTEM=="input", MODE="0664", GROUP="input"

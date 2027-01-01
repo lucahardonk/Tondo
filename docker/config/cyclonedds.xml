@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  CycloneDDS configuration for the Tondo robot.
+
+  Every container runs with network_mode: host, so discovery is plain host
+  multicast: no <Peers> list, no interface pinning, no per-host edits.
+  Referenced by CYCLONEDDS_URI=file:///etc/cyclonedds.xml.
+-->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain Id="any">
+    <General>
+      <!-- Default multicast behaviour on the host interfaces. -->
+      <AllowMulticast>default</AllowMulticast>
+    </General>
+    <Discovery>
+      <!-- Several containers per host each allocate a participant index. -->
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>60</MaxAutoParticipantIndex>
+    </Discovery>
+  </Domain>
+  <Tracing>
+    <Verbosity>warning</Verbosity>
+  </Tracing>
+</CycloneDDS>

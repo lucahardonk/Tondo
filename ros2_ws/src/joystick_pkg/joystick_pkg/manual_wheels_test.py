@@ -1,10 +1,15 @@
+"""Manual joystick test node for checking individual wheel commands."""
+
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Float32
 from std_srvs.srv import Empty
 
+
 class ManualWheelsTest(Node):
+    """Publish wheel speeds and toggle motors from a joystick."""
+
     def __init__(self):
         super().__init__('manual_wheels_test')
 
@@ -36,7 +41,7 @@ class ManualWheelsTest(Node):
         # Toggle motor state when button 1 is pressed
         if msg.buttons[1] == 1 and self.prev_button_state == 0:  # Button press event
             self.toggle_motor()
-        
+
         self.prev_button_state = msg.buttons[1]  # Store button state for next callback
 
         # Get joystick values (axes[1] for left wheel, axes[4] for right wheel)
@@ -48,7 +53,7 @@ class ManualWheelsTest(Node):
         self.publish_speed(self.right_wheel_pub, right_wheel_speed)
 
     def toggle_motor(self):
-        """Toggles between starting and stopping the motor."""
+        """Toggle between starting and stopping the motor."""
         if self.motor_running:
             self.call_service(self.stop_motor_client, '/stop_motor')
             self.motor_running = False
@@ -57,25 +62,28 @@ class ManualWheelsTest(Node):
             self.motor_running = True
 
     def call_service(self, client, service_name):
-        """Calls an Empty service."""
+        """Call an Empty service."""
         if client.wait_for_service(timeout_sec=1.0):
             request = Empty.Request()
-            future = client.call_async(request)
-            self.get_logger().info(f"Called {service_name}")
+            client.call_async(request)
+            self.get_logger().info(f'Called {service_name}')
         else:
-            self.get_logger().warn(f"Service {service_name} not available!")
+            self.get_logger().warn(f'Service {service_name} not available!')
 
     def publish_speed(self, publisher, speed):
         msg = Float32()
         msg.data = speed
         publisher.publish(msg)
 
+
 def main(args=None):
+    """Run the manual wheel test node."""
     rclpy.init(args=args)
     node = ManualWheelsTest()
     rclpy.spin(node)
     node.destroy_node()
     rclpy.shutdown()
+
 
 if __name__ == '__main__':
     main()

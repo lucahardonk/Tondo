@@ -1,0 +1,18 @@
+# Goal: start one automatic Kinect tilt sweep. Empty goal uses defaults.
+float32[] tilt_angles_deg
+string site_name
+int32 max_frames_per_angle
+---
+# Result
+bool success
+string message
+int32 clouds_accumulated
+string output_path
+---
+# Feedback
+int32 angle_index
+int32 total_angles
+float32 current_tilt_deg
+float32 target_tilt_deg
+int32 frames_captured
+string state

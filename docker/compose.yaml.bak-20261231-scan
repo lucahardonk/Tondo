@@ -1,0 +1,180 @@
+# Tondo robot v3 — modular Docker Compose stack.
+#
+# Profiles: drive lidar kinect nav mapping3d voice dev
+#   docker compose --profile drive --profile lidar up -d
+#   docker/tondo.sh up [profiles...] wraps the everyday commands.
+#
+# No service runs privileged. Hardware access is granted per service with
+# `devices` plus the host group ids resolved from .env (see .env.example).
+
+x-common: &x-common
+  network_mode: host
+  ipc: host
+  restart: unless-stopped
+  user: "${USER_UID:-1000}:${USER_GID:-1000}"
+  environment:
+    ROS_DOMAIN_ID: "${ROS_DOMAIN_ID:-0}"
+    RMW_IMPLEMENTATION: "${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+    CYCLONEDDS_URI: file:///etc/cyclonedds.xml
+
+services:
+  # --- drive ---------------------------------------------------------------
+  tondo_description:
+    <<: *x-common
+    profiles: [drive]
+    build:
+      context: ..
+      dockerfile: docker/base/Dockerfile
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 launch tondo_description display.launch.py
+
+  odrive:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    # /dev/bus/usb is bind-mounted (not a fixed device list) so the container
+    # sees the ODrive again when it re-enumerates after a USB drop.
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    devices:
+      - ${TONDO_ODRIVE_DEVICE:-/dev/serial/by-id/usb-ODrive_Robotics_ODrive_3.6_CDC_Interface_209139733631-if00}:/dev/tondo_odrive
+    group_add:
+      - "${PLUGDEV_GID:-46}"
+      - "${DIALOUT_GID:-20}"
+    command: >-
+      ros2 run odrive_pkg odrive_vel_control_node --ros-args
+      -p device:=usb:idVendor=0x1209,idProduct=0x0D32
+      -p serial_number:=${TONDO_ODRIVE_SERIAL:-209139733631}
+      -p watchdog_timeout:=0.0
+      -p counts_per_rev:=1.0
+      -p max_wheel_velocity:=5.0
+      -p status_log:=true
+      -p vel_ramp_rate:=16.0
+      -p vel_gain:=30.0
+      -p vel_integrator_gain:=150.0
+      -p wheel_radius:=0.125
+
+  diff_drive:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: >-
+      ros2 run diff_drive_bridge diff_drive_bridge --ros-args
+      -p wheel_radius:=0.125
+      -p wheel_separation:=0.42
+
+  twist_mux:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: >-
+      ros2 run tondo_bringup twist_mux_node --ros-args
+      -p joy_topic:=/cmd_vel/joy
+      -p nav_topic:=/cmd_vel/nav
+      -p output_topic:=/diff_drive_controller/cmd_vel
+      -p enable_topic:=/teleop/enable
+
+  joystick:
+    <<: *x-common
+    profiles: [drive]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    # Mount all of /dev/input so SDL sees the controller (event*) and
+    # Bluetooth reconnects (new jsN/eventN numbers) keep working.
+    volumes:
+      - /dev/input:/dev/input
+    device_cgroup_rules:
+      - "c 13:* rmw"
+    group_add:
+      - "${INPUT_GID:-105}"
+    command: ros2 launch joystick_pkg joystick_launch.py deadman_button:=6
+
+  # --- lidar ---------------------------------------------------------------
+  rplidar:
+    <<: *x-common
+    profiles: [lidar]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - ${TONDO_LIDAR_DEVICE:-/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0}:/dev/tondo_lidar
+    group_add:
+      - "${DIALOUT_GID:-20}"
+    command: >-
+      ros2 run rplidar_ros rplidar_composition
+      --ros-args
+      -p serial_port:=/dev/tondo_lidar
+      -p frame_id:=lidar_link
+      -p angle_compensate:=true
+      -p scan_mode:=Sensitivity
+
+  # --- kinect (own image: libfreenect + PointCloud2 driver) ----------------
+  kinect:
+    <<: *x-common
+    profiles: [kinect]
+    build:
+      context: ..
+      dockerfile: docker/kinect/Dockerfile
+    image: tondo-kinect:${TONDO_IMAGE_TAG:-jazzy}
+    # /dev/bus/usb is bind-mounted (not a fixed device list) so the container
+    # sees the Kinect again when it re-enumerates.
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    devices:
+      - /dev/snd:/dev/snd
+      - /dev/snd:/dev/snd
+    group_add:
+      - "${PLUGDEV_GID:-46}"
+      - "${AUDIO_GID:-29}"
+      - "${VIDEO_GID:-44}"
+    command: ros2 launch tondo_kinect_v1 kinect_v1.launch.py device_index:=${TONDO_KINECT_DEVICE_INDEX:-0}
+
+  # --- navigation ----------------------------------------------------------
+  slam:
+    <<: *x-common
+    profiles: [nav]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 launch tondo_bringup slam.launch.py
+
+  nav2:
+    <<: *x-common
+    profiles: [nav]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    command: ros2 launch tondo_bringup nav2.launch.py
+
+  # --- 3D mapping (RTAB-Map: Kinect RGB-D + wheel odom + RPLidar scan) ------
+  rtabmap:
+    <<: *x-common
+    profiles: [mapping3d]
+    build:
+      context: ..
+      dockerfile: docker/rtabmap/Dockerfile
+    image: tondo-rtabmap:${TONDO_IMAGE_TAG:-jazzy}
+    restart: 'no'
+    volumes:
+      - ../maps/rtabmap:/home/tondo/.ros/rtabmap
+    command: ros2 launch /opt/tondo_rtabmap/mapping3d.launch.py
+
+  # --- voice ---------------------------------------------------------------
+  voice:
+    <<: *x-common
+    profiles: [voice]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    devices:
+      - /dev/snd:/dev/snd
+    group_add:
+      - "${AUDIO_GID:-29}"
+    command: ["bash", "-c", "echo 'Voice service ready' && exec sleep infinity"]
+
+  # --- dev -----------------------------------------------------------------
+  dev:
+    <<: *x-common
+    profiles: [dev]
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    restart: 'no'
+    stdin_open: true
+    tty: true
+    volumes:
+      - "../ros2_ws/src:/ros2_ws/src:rw"
+    command: ["bash"]

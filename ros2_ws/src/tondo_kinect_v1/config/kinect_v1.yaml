@@ -1,0 +1,34 @@
+# Tondo v3 — Microsoft Kinect v1 (Xbox NUI, 045e:02ae / 02b0 / 02ad).
+# The wildcard key lets one file configure both kinect_v1_node and
+# kinect_audio_doa_node; each node ignores the parameters it does not declare.
+/**:
+  ros__parameters:
+    # --- video / depth streaming ---
+    fps: 15.0
+    device_index: 0
+    rgb_frame_id: camera_link_optical
+    depth_frame_id: camera_link_optical
+    enable_rgb: true
+    enable_depth: true
+    enable_pointcloud: true
+    pointcloud_frame_id: camera_link_optical
+
+    # --- motor + LED (045e:02b0) ---
+    enable_tilt_led: true
+    state_publish_rate: 10.0
+
+    # --- dynamic camera tilt TF (real accelerometer/encoder feedback) ---
+    # fused uses filtered accelerometer pitch, falling back to the motor encoder.
+    tilt_source: motor
+    tilt_filter_cutoff_hz: 2.0
+    tilt_accel_g_tolerance: 0.25
+    tilt_joint_name: base_camera_joint
+    # Kinect positive raises the nose; ROS +y joint pitch lowers it.
+    tilt_joint_sign: -1.0
+    tilt_joint_limit: 0.55
+
+    # --- 4-mic linear array (045e:02ad) ---
+    audio_device_hint: Kinect
+    audio_sample_rate: 16000
+    audio_chunk_size: 2048
+    doa_min_energy: 0.005

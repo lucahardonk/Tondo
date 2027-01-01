@@ -1,75 +1,106 @@
+"""
+Deadman-safe differential-drive joystick.
+
+The joystick publishes on a separate topic and only while the deadman button
+is held.  The bringup velocity mux owns the final command topic and also stops
+commands when this node or the joystick input disappears.
+"""
+
+from geometry_msgs.msg import Twist
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
-from geometry_msgs.msg import Twist
-from std_srvs.srv import Empty
+from std_msgs.msg import Bool
+
 
 class DiffDriveJoystick(Node):
     def __init__(self):
         super().__init__('diff_drive_joystick')
+        self.declare_parameter('linear_axis', 1)
+        self.declare_parameter('angular_axis', 0)
+        self.declare_parameter('deadman_button', 5)
+        self.declare_parameter('scale_linear', 1.0)
+        self.declare_parameter('scale_angular', 1.5)
+        self.declare_parameter('max_linear', 1.0)
+        self.declare_parameter('max_angular', 2.0)
+        self.declare_parameter('joy_topic', '/cmd_vel/joy')
+        self.declare_parameter('enable_topic', '/teleop/enable')
 
-        # Declare and get scale factor parameter
-        self.declare_parameter('scale_factor', 2.0)
-        self.scale_factor = self.get_parameter('scale_factor').value
+        self.linear_axis = int(self.get_parameter('linear_axis').value)
+        self.angular_axis = int(self.get_parameter('angular_axis').value)
+        self.deadman_button = int(self.get_parameter('deadman_button').value)
+        self.scale_linear = float(self.get_parameter('scale_linear').value)
+        self.scale_angular = float(self.get_parameter('scale_angular').value)
+        self.max_linear = abs(float(self.get_parameter('max_linear').value))
+        self.max_angular = abs(float(self.get_parameter('max_angular').value))
+        self._manual = False
+        self._warned_bad_button = False
 
-        # Subscribe to /joy topic
-        self.subscription = self.create_subscription(
-            Joy,
-            '/joy',
-            self.joy_callback,
-            10
+        self.command_pub = self.create_publisher(
+            Twist, self.get_parameter('joy_topic').value, 10
+        )
+        self.enable_pub = self.create_publisher(
+            Bool, self.get_parameter('enable_topic').value, 10
+        )
+        self.enable_pub.publish(Bool(data=False))
+        self.create_subscription(
+            Joy, '/joy', self.joy_callback, 10
+        )
+        self.get_logger().info(
+            f'Joystick deadman button={self.deadman_button}; '
+            'release or input loss stops the robot'
         )
 
-        # Publisher for differential drive velocity commands
-        self.cmd_vel_pub = self.create_publisher(Twist, '/diff_drive_controller/cmd_vel', 10)
+    @staticmethod
+    def _clamp(value, limit):
+        return max(-limit, min(limit, value))
 
-        # Create service clients
-        self.start_motor_client = self.create_client(Empty, '/start_motor')
-        self.stop_motor_client = self.create_client(Empty, '/stop_motor')
-
-        # State tracking
-        self.motor_running = False  # Track whether motor is running
-        self.prev_button_state = 0  # Used to detect button press events
+    def _set_manual(self, enabled):
+        if enabled == self._manual:
+            return
+        self._manual = enabled
+        self.enable_pub.publish(Bool(data=enabled))
+        if not enabled:
+            self.command_pub.publish(Twist())
 
     def joy_callback(self, msg):
-        # Toggle motor state when button 1 is pressed
-        if msg.buttons[1] == 1 and self.prev_button_state == 0:  # Button press event
-            self.toggle_motor()
-        
-        self.prev_button_state = msg.buttons[1]  # Store button state for next callback
+        if self.deadman_button >= len(msg.buttons):
+            if not self._warned_bad_button:
+                self.get_logger().warning(
+                    f'Deadman button {self.deadman_button} is not present; '
+                    'manual commands disabled'
+                )
+                self._warned_bad_button = True
+            self._set_manual(False)
+            return
 
-        # Get joystick values (axes[1] for linear.x, axes[0] for angular.z)
-        twist_msg = Twist()
-        twist_msg.linear.x = msg.axes[1] * self.scale_factor
-        twist_msg.angular.z = msg.axes[0] * self.scale_factor
+        pressed = bool(msg.buttons[self.deadman_button])
+        self._set_manual(pressed)
+        if not pressed:
+            return
 
-        # Publish velocity command
-        self.cmd_vel_pub.publish(twist_msg)
+        linear_value = msg.axes[self.linear_axis] if self.linear_axis < len(msg.axes) else 0.0
+        angular_value = msg.axes[self.angular_axis] if self.angular_axis < len(msg.axes) else 0.0
+        command = Twist()
+        command.linear.x = self._clamp(
+            linear_value * self.scale_linear, self.max_linear
+        )
+        command.angular.z = self._clamp(
+            angular_value * self.scale_angular, self.max_angular
+        )
+        self.command_pub.publish(command)
 
-    def toggle_motor(self):
-        """Toggles between starting and stopping the motor."""
-        if self.motor_running:
-            self.call_service(self.stop_motor_client, '/stop_motor')
-            self.motor_running = False
-        else:
-            self.call_service(self.start_motor_client, '/start_motor')
-            self.motor_running = True
-
-    def call_service(self, client, service_name):
-        """Calls an Empty service."""
-        if client.wait_for_service(timeout_sec=1.0):
-            request = Empty.Request()
-            client.call_async(request)
-            self.get_logger().info(f"Called {service_name}")
-        else:
-            self.get_logger().warn(f"Service {service_name} not available!")
 
 def main(args=None):
     rclpy.init(args=args)
     node = DiffDriveJoystick()
-    rclpy.spin(node)
-    node.destroy_node()
-    rclpy.shutdown()
+    try:
+        rclpy.spin(node)
+    finally:
+        node._set_manual(False)
+        node.destroy_node()
+        rclpy.shutdown()
+
 
 if __name__ == '__main__':
     main()

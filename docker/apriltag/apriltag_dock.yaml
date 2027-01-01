@@ -1,0 +1,19 @@
+/**:
+  ros__parameters:
+    image_transport: raw
+    family: 36h11
+    size: 0.15          # black border edge of the printed 15 cm tag
+    max_hamming: 1      # 0 missed ~half the frames: the Kinect v1 RGB image is low contrast
+    qos_profile: sensor_data
+    publish_tf: true
+    detector:
+      threads: 2
+      decimate: 1.0
+      blur: 0.0
+      refine: true
+      sharpening: 1.0
+    pose_estimation_method: "pnp"
+    tag:
+      ids: [0]
+      frames: [dock_tag]
+      sizes: [0.15]

@@ -1,0 +1,22 @@
+# Tondo stable device names.
+# Install alongside the existing 99-tondo.rules or use this file standalone.
+# IDs come from the existing robot host configuration; no calibration data is
+# embedded in these rules.
+
+# ODrive v3.6 raw USB node used by odrive.find_any(path=...).
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0d32", MODE="0666", GROUP="plugdev", SYMLINK+="tondo_odrive"
+
+# ODrive CDC-ACM serial console.
+KERNEL=="ttyACM[0-9]*", SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0d32", MODE="0666", GROUP="dialout"
+
+# Slamtec RPLIDAR CP2102 and the legacy RoboPeak adapter.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0666", GROUP="dialout", SYMLINK+="tondo_lidar"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="606f", MODE="0666", GROUP="dialout", SYMLINK+="tondo_lidar"
+
+# Microsoft Kinect v1: camera, motor/tilt/LED and microphone USB interfaces.
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ae", MODE="0666", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02b0", MODE="0666", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="02ad", MODE="0666", GROUP="plugdev"
+
+# Dedicated joystick: create a stable link for the js node only.
+SUBSYSTEM=="input", KERNEL=="js[0-9]*", ENV{ID_INPUT_JOYSTICK}=="1", MODE="0664", GROUP="input", SYMLINK+="input/tondo_joystick"

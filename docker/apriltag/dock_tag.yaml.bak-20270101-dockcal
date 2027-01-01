@@ -1,0 +1,50 @@
+# Dock AprilTag and docked-pose reference for Tondo (updated 2027-01-01, dockv2).
+# Tag: AprilTag 36h11, id 0, black edge 5 cm, on the wall in front of the dock.
+# Note: z updated by +0.125 m after switching AMCL base_frame_id to base_footprint
+# so map, odom, and base_footprint all share z = 0.0 (floor plane).
+dock_tag_reference:
+  tag_family: tag36h11
+  tag_id: 0
+  tag_size: 0.05
+  base_footprint_docked:
+    frame: map
+    translation: [-0.1841, 0.1308, 0.0]
+    yaw: -0.0319
+    rotation_xyzw: [0.0, 0.0, -0.01595, 0.99987]
+  map_to_dock_tag:
+    translation: [1.3245, 0.0441, 0.8367]
+    rotation_xyzw: [-0.50103, -0.42548, 0.49738, 0.56616]
+    rpy_deg: [-82.19, 0.95, 81.77]
+  camera_link_optical_to_dock_tag:
+    translation: [0.0386, 0.0705, 1.4716]
+    rotation_xyzw: [-0.00415, -0.99631, 0.0631, 0.05806]
+    distance: 1.4738
+  base_link_to_dock_tag:
+    translation: [1.3606, -0.0386, 0.7117]
+  home_dock:
+    frame: map
+    pose: [-0.0342, 0.1260, 3.1097]
+  # dock_tag -> home_dock (kept for legacy opennav_docking compatibility)
+  dock_tag_to_home_dock:
+    translation: [-0.101631, 0.891207, 1.246909]
+    rotation_matrix_row_major: [-0.111525, -0.993633, -0.016614,
+                                0.136882, 0.001210, -0.990598,
+                                0.984300, -0.112761, 0.135864]
+  home_dock_to_dock_tag_in_dock_frame: [-1.3606, 0.0385, 0.7117]
+
+# AprilTag AMCL relocalizer (tag_relocalizer.py, added 2027-01-01).
+# T_map_base = T_map_dock_tag_ref * inverse(T_base_footprint_dock_tag).
+tag_relocalizer:
+  auto: false                 # automatic fix without driving; set true after the first manual test
+  auto_approach: false        # automatic approach when the tag is far (drives the robot)
+  max_fix_distance: 1.8       # m; docked robot sees the tag at ~1.51 m, so 1.0 would never fix at the dock
+  approach_max_distance: 2.5  # m
+  approach_distance: 0.8      # m in front of the tag
+  min_decision_margin: 30.0
+  max_hamming: 1
+  mismatch_dist: 0.10         # m
+  mismatch_yaw_deg: 8.0
+  sigma_xy_max: 0.30          # m
+  sigma_yaw_max_deg: 15.0
+  samples_target: 10
+  cooldown: 15.0              # s

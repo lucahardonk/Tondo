@@ -1,0 +1,608 @@
+#!/usr/bin/env python3
+"""Custom AprilTag-guided docking and undocking node for Tondo.
+
+Responsibilities:
+1. Publish static TFs:
+   - map -> base_footprint_docked (fixed docked pose on the floor plane z=0)
+   - map -> dock_tag_ref (fixed reference pose of the wall AprilTag)
+2. Services:
+   - /tondo_dock/dock   (std_srvs/Trigger): Phase A staging via Nav2 (skipped if
+     already aligned in front of dock with tag visible) -> Phase B slow visual-servo
+     reverse to base_footprint_docked.
+   - /tondo_dock/undock (std_srvs/Trigger): Straight forward undock (~0.60 m) with a
+     firm initial push to break both magnetic charge latches cleanly.
+   - /tondo_dock/cancel (std_srvs/Trigger): Abort active dock/undock and stop.
+3. Status topic:
+   - /tondo_dock/status (std_msgs/String, JSON at 1 Hz): current state, tag visibility,
+     robot offset vs base_footprint_docked, and computed staging goal.
+4. Safety:
+   - Publishes cmd_vel ONLY to /cmd_vel/nav (twist_mux nav input) and NEVER while IDLE.
+   - Subscribes to /teleop/enable: any L2 deadman press immediately aborts & stops.
+"""
+import json
+import math
+import time
+import yaml
+
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.time import Time
+
+from apriltag_msgs.msg import AprilTagDetectionArray
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist
+from nav2_msgs.action import NavigateToPose
+from std_msgs.msg import Bool, String
+from std_srvs.srv import Trigger
+from tf2_ros import Buffer, StaticTransformBroadcaster, TransformListener
+
+
+def normalize_angle(a: float) -> float:
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def yaw_from_quat(q) -> float:
+    return math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+
+
+class TondoDockNode(Node):
+    def __init__(self):
+        super().__init__('tondo_dock')
+
+        self.declare_parameter('config_file', '/apriltag_cfg/dock_tag.yaml')
+        self.declare_parameter('map_frame', 'map')
+        self.declare_parameter('odom_frame', 'odom')
+        self.declare_parameter('base_footprint_frame', 'base_footprint')
+        self.declare_parameter('docked_frame', 'base_footprint_docked')
+        self.declare_parameter('tag_frame', 'dock_tag')
+        self.declare_parameter('tag_ref_frame', 'dock_tag_ref')
+        self.declare_parameter('tag_id', 0)
+        self.declare_parameter('cmd_vel_topic', '/cmd_vel/nav')
+        self.declare_parameter('base_link_x_offset', 0.15)  # base_footprint -> base_link x
+
+        # Docking parameters
+        self.declare_parameter('staging_distance', 0.70)
+        self.declare_parameter('approach_v_max', 0.08)
+        self.declare_parameter('approach_v_min', 0.035)
+        self.declare_parameter('approach_w_max', 0.30)
+        self.declare_parameter('stop_x_tol', 0.025)
+        self.declare_parameter('stop_x_hard', 0.015)
+        self.declare_parameter('stop_y_tol', 0.03)
+        self.declare_parameter('stop_yaw_tol', 0.04)  # ~2.3 deg
+        self.declare_parameter('tag_lost_abort_s', 2.5)
+        self.declare_parameter('tag_wait_at_staging_s', 3.5)
+        self.declare_parameter('staging_timeout_s', 60.0)
+        self.declare_parameter('approach_timeout_s', 45.0)
+
+        # Undocking parameters
+        self.declare_parameter('undock_distance', 0.60)
+        self.declare_parameter('undock_push_dist', 0.15)
+        self.declare_parameter('undock_push_vel', 0.18)
+        self.declare_parameter('undock_cruise_vel', 0.14)
+        self.declare_parameter('undock_timeout_s', 15.0)
+
+        cfg_path = self.get_parameter('config_file').value
+        with open(cfg_path, 'r') as f:
+            cfg = yaml.safe_load(f)['dock_tag_reference']
+
+        bfd = cfg['base_footprint_docked']
+        self.dock_x, self.dock_y, self.dock_z = [float(v) for v in bfd['translation']]
+        self.dock_yaw = float(bfd['yaw'])
+        self.dock_q = [float(v) for v in bfd['rotation_xyzw']]
+
+        tag_ref = cfg['map_to_dock_tag']
+        self.tag_ref_t = [float(v) for v in tag_ref['translation']]
+        self.tag_ref_q = [float(v) for v in tag_ref['rotation_xyzw']]
+
+        self.map_frame = self.get_parameter('map_frame').value
+        self.odom_frame = self.get_parameter('odom_frame').value
+        self.bf_frame = self.get_parameter('base_footprint_frame').value
+        self.docked_frame = self.get_parameter('docked_frame').value
+        self.tag_frame = self.get_parameter('tag_frame').value
+        self.tag_ref_frame = self.get_parameter('tag_ref_frame').value
+        self.tag_id = int(self.get_parameter('tag_id').value)
+        self.base_link_x_offset = float(self.get_parameter('base_link_x_offset').value)
+
+        self.staging_dist = float(self.get_parameter('staging_distance').value)
+        self.v_max = float(self.get_parameter('approach_v_max').value)
+        self.v_min = float(self.get_parameter('approach_v_min').value)
+        self.w_max = float(self.get_parameter('approach_w_max').value)
+        self.stop_x_tol = float(self.get_parameter('stop_x_tol').value)
+        self.stop_x_hard = float(self.get_parameter('stop_x_hard').value)
+        self.stop_y_tol = float(self.get_parameter('stop_y_tol').value)
+        self.stop_yaw_tol = float(self.get_parameter('stop_yaw_tol').value)
+        self.tag_lost_abort_s = float(self.get_parameter('tag_lost_abort_s').value)
+        self.tag_wait_staging_s = float(self.get_parameter('tag_wait_at_staging_s').value)
+        self.staging_timeout_s = float(self.get_parameter('staging_timeout_s').value)
+        self.approach_timeout_s = float(self.get_parameter('approach_timeout_s').value)
+
+        self.undock_dist = float(self.get_parameter('undock_distance').value)
+        self.undock_push_dist = float(self.get_parameter('undock_push_dist').value)
+        self.undock_push_vel = float(self.get_parameter('undock_push_vel').value)
+        self.undock_cruise_vel = float(self.get_parameter('undock_cruise_vel').value)
+        self.undock_timeout_s = float(self.get_parameter('undock_timeout_s').value)
+
+        # Static TFs
+        self.static_broadcaster = StaticTransformBroadcaster(self)
+        self._publish_static_tfs()
+
+        # TF buffer & listener
+        self.buf = Buffer()
+        self.listener = TransformListener(self.buf, self)
+
+        # Publishers & subscribers
+        self.cmd_pub = self.create_publisher(Twist, self.get_parameter('cmd_vel_topic').value, 10)
+        self.status_pub = self.create_publisher(String, '/tondo_dock/status', 10)
+        self.create_subscription(AprilTagDetectionArray, '/detections', self._det_cb, 10)
+        self.create_subscription(Bool, '/teleop/enable', self._teleop_cb, 10)
+
+        # Nav2 NavigateToPose action client
+        self.nav_client = ActionClient(self, NavigateToPose, '/navigate_to_pose')
+        self._nav_goal_handle = None
+
+        # Services
+        self.create_service(Trigger, '/tondo_dock/dock', self._srv_dock)
+        self.create_service(Trigger, '/tondo_dock/undock', self._srv_undock)
+        self.create_service(Trigger, '/tondo_dock/cancel', self._srv_cancel)
+
+        # Runtime state
+        self.state = 'IDLE'
+        self.state_enter_t = time.monotonic()
+        self.last_result = 'ready'
+        self.last_tag_seen_t = 0.0
+        self.last_bf_to_tag = None  # (tx, ty) in base_footprint frame
+        self.manual_enabled = False
+        self.undock_start_odom = None  # (x, y, yaw)
+        self._log_tick = 0
+
+        # Timers: 20 Hz control loop (no-op when IDLE), 1 Hz status publisher
+        self.create_timer(0.05, self._control_loop)
+        self.create_timer(1.0, self._status_tick)
+
+        sx, sy, syaw = self._staging_goal_base_link()
+        self.get_logger().info(
+            f'tondo_dock ready: base_footprint_docked=({self.dock_x:.4f}, {self.dock_y:.4f}, '
+            f'yaw={math.degrees(self.dock_yaw):.2f}deg), '
+            f'staging(base_link)=({sx:.3f}, {sy:.3f}, yaw={math.degrees(syaw):.2f}deg), '
+            f'cmd_vel={self.get_parameter("cmd_vel_topic").value}'
+        )
+
+    def _publish_static_tfs(self):
+        now = self.get_clock().now().to_msg()
+        t1 = TransformStamped()
+        t1.header.stamp = now
+        t1.header.frame_id = self.map_frame
+        t1.child_frame_id = self.docked_frame
+        t1.transform.translation.x = self.dock_x
+        t1.transform.translation.y = self.dock_y
+        t1.transform.translation.z = self.dock_z
+        t1.transform.rotation.x = self.dock_q[0]
+        t1.transform.rotation.y = self.dock_q[1]
+        t1.transform.rotation.z = self.dock_q[2]
+        t1.transform.rotation.w = self.dock_q[3]
+
+        t2 = TransformStamped()
+        t2.header.stamp = now
+        t2.header.frame_id = self.map_frame
+        t2.child_frame_id = self.tag_ref_frame
+        t2.transform.translation.x = self.tag_ref_t[0]
+        t2.transform.translation.y = self.tag_ref_t[1]
+        t2.transform.translation.z = self.tag_ref_t[2]
+        t2.transform.rotation.x = self.tag_ref_q[0]
+        t2.transform.rotation.y = self.tag_ref_q[1]
+        t2.transform.rotation.z = self.tag_ref_q[2]
+        t2.transform.rotation.w = self.tag_ref_q[3]
+
+        self.static_broadcaster.sendTransform([t1, t2])
+
+    def _staging_goal_base_link(self):
+        # Nav2 navigates base_link, which is base_link_x_offset ahead of base_footprint.
+        d = self.staging_dist + self.base_link_x_offset
+        gx = self.dock_x + d * math.cos(self.dock_yaw)
+        gy = self.dock_y + d * math.sin(self.dock_yaw)
+        return gx, gy, self.dock_yaw
+
+    def _det_cb(self, msg: AprilTagDetectionArray):
+        if not any(d.id == self.tag_id for d in msg.detections):
+            return
+        stamp = Time.from_msg(msg.header.stamp)
+        try:
+            try:
+                tf = self.buf.lookup_transform(self.bf_frame, self.tag_frame, stamp, Duration(seconds=0.1))
+            except Exception:
+                tf = self.buf.lookup_transform(self.bf_frame, self.tag_frame, Time())
+            self.last_bf_to_tag = (tf.transform.translation.x, tf.transform.translation.y)
+            self.last_tag_seen_t = time.monotonic()
+        except Exception:
+            pass
+
+    def _teleop_cb(self, msg: Bool):
+        was = self.manual_enabled
+        self.manual_enabled = bool(msg.data)
+        if self.manual_enabled and not was and self.state != 'IDLE':
+            self.get_logger().warn('Manual deadman L2 pressed: aborting active dock/undock')
+            self._abort('manual_override')
+
+    def _get_amcl_bf_pose(self):
+        try:
+            tf = self.buf.lookup_transform(self.map_frame, self.bf_frame, Time())
+            return (
+                tf.transform.translation.x,
+                tf.transform.translation.y,
+                yaw_from_quat(tf.transform.rotation),
+            )
+        except Exception:
+            return None
+
+    def _get_odom_bf_pose(self):
+        try:
+            tf = self.buf.lookup_transform(self.odom_frame, self.bf_frame, Time())
+            return (
+                tf.transform.translation.x,
+                tf.transform.translation.y,
+                yaw_from_quat(tf.transform.rotation),
+            )
+        except Exception:
+            return None
+
+    def _compute_robot_vs_dock(self):
+        """Return (x_err, y_err, yaw_err, source, tag_age) in base_footprint_docked frame."""
+        amcl = self._get_amcl_bf_pose()
+        if amcl is None:
+            return None
+        ax, ay, ayaw = amcl
+        now = time.monotonic()
+        tag_age = (now - self.last_tag_seen_t) if self.last_tag_seen_t > 0.0 else 999.0
+
+        if self.last_bf_to_tag is not None and tag_age <= 0.8:
+            tx, ty = self.last_bf_to_tag
+            c, s = math.cos(ayaw), math.sin(ayaw)
+            rx = self.tag_ref_t[0] - (c * tx - s * ty)
+            ry = self.tag_ref_t[1] - (s * tx + c * ty)
+            source = 'tag'
+        else:
+            rx, ry = ax, ay
+            source = 'amcl'
+
+        dx = rx - self.dock_x
+        dy = ry - self.dock_y
+        cd, sd = math.cos(self.dock_yaw), math.sin(self.dock_yaw)
+        x_err = dx * cd + dy * sd
+        y_err = -dx * sd + dy * cd
+        yaw_err = normalize_angle(ayaw - self.dock_yaw)
+        return x_err, y_err, yaw_err, source, tag_age
+
+    def _can_skip_staging(self, err):
+        if err is None:
+            return False
+        x_err, y_err, yaw_err, source, tag_age = err
+        return (
+            source == 'tag'
+            and tag_age <= 1.0
+            and 0.04 <= x_err <= (self.staging_dist + 0.25)
+            and abs(y_err) <= 0.14
+            and abs(yaw_err) <= 0.22
+        )
+
+    def _publish_stop(self):
+        self.cmd_pub.publish(Twist())
+
+    def _cancel_nav_goal(self):
+        if self._nav_goal_handle is not None:
+            try:
+                self._nav_goal_handle.cancel_goal_async()
+            except Exception:
+                pass
+            self._nav_goal_handle = None
+
+    def _set_state(self, new_state: str, reason: str = ''):
+        old = self.state
+        self.state = new_state
+        self.state_enter_t = time.monotonic()
+        self._log_tick = 0
+        if reason:
+            self.last_result = reason
+        self.get_logger().info(f'state: {old} -> {new_state}' + (f' ({reason})' if reason else ''))
+
+    def _abort(self, reason: str):
+        self._cancel_nav_goal()
+        if self.state in ('APPROACHING', 'UNDOCKING', 'WAIT_TAG'):
+            self._publish_stop()
+        self._set_state('IDLE', f'aborted: {reason}')
+
+    def _finish(self, reason: str):
+        self._cancel_nav_goal()
+        self._publish_stop()
+        self._set_state('IDLE', f'done: {reason}')
+
+    # --- Services ---
+    def _srv_dock(self, req, resp):
+        if self.state != 'IDLE':
+            resp.success = False
+            resp.message = f'Busy in state {self.state}; call /tondo_dock/cancel first'
+            return resp
+        if self.manual_enabled:
+            resp.success = False
+            resp.message = 'Manual deadman L2 is held; release it first'
+            return resp
+
+        err = self._compute_robot_vs_dock()
+        if err is None:
+            resp.success = False
+            resp.message = 'TF map->base_footprint unavailable'
+            return resp
+
+        x_err, y_err, yaw_err, source, tag_age = err
+        if abs(x_err) <= self.stop_x_tol and abs(y_err) <= self.stop_y_tol and abs(yaw_err) <= self.stop_yaw_tol:
+            resp.success = True
+            resp.message = (
+                f'Already docked (x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, '
+                f'yaw={math.degrees(yaw_err):.1f}deg, src={source})'
+            )
+            return resp
+
+        if self._can_skip_staging(err):
+            self._set_state('APPROACHING', 'already aligned with tag visible, skipping staging')
+            resp.success = True
+            resp.message = (
+                f'Tag visible and aligned (x={x_err:.3f}m, y={y_err:.3f}m, '
+                f'yaw={math.degrees(yaw_err):.1f}deg); starting reverse approach directly'
+            )
+            return resp
+
+        if not self.nav_client.wait_for_server(timeout_sec=1.0):
+            resp.success = False
+            resp.message = 'Nav2 /navigate_to_pose action server not available'
+            return resp
+
+        gx, gy, gyaw = self._staging_goal_base_link()
+        goal = NavigateToPose.Goal()
+        goal.pose = PoseStamped()
+        goal.pose.header.frame_id = self.map_frame
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x = gx
+        goal.pose.pose.position.y = gy
+        goal.pose.pose.position.z = 0.0
+        goal.pose.pose.orientation.z = math.sin(gyaw / 2.0)
+        goal.pose.pose.orientation.w = math.cos(gyaw / 2.0)
+
+        self._set_state('STAGING', f'navigating to staging ({gx:.3f}, {gy:.3f}, {math.degrees(gyaw):.1f}deg)')
+        fut = self.nav_client.send_goal_async(goal)
+        fut.add_done_callback(self._on_nav_goal_response)
+
+        resp.success = True
+        resp.message = (
+            f'Phase A started: NavigateToPose to staging ({gx:.3f}, {gy:.3f}, '
+            f'yaw={math.degrees(gyaw):.1f}deg facing tag)'
+        )
+        return resp
+
+    def _on_nav_goal_response(self, fut):
+        if self.state != 'STAGING':
+            return
+        try:
+            gh = fut.result()
+        except Exception as ex:
+            self._abort(f'nav2 send_goal exception: {ex}')
+            return
+        if not gh.accepted:
+            self._abort('nav2 staging goal rejected')
+            return
+        self._nav_goal_handle = gh
+        res_fut = gh.get_result_async()
+        res_fut.add_done_callback(self._on_nav_result)
+
+    def _on_nav_result(self, fut):
+        self._nav_goal_handle = None
+        if self.state != 'STAGING':
+            return
+        try:
+            status = fut.result().status
+        except Exception as ex:
+            self._abort(f'nav2 result exception: {ex}')
+            return
+        # action_msgs/GoalStatus: SUCCEEDED == 4
+        if status == 4:
+            self._set_state('WAIT_TAG', 'staging reached; waiting for AprilTag lock')
+        else:
+            self._abort(f'nav2 staging failed (status={status})')
+
+    def _srv_undock(self, req, resp):
+        if self.state != 'IDLE':
+            resp.success = False
+            resp.message = f'Busy in state {self.state}; call /tondo_dock/cancel first'
+            return resp
+        if self.manual_enabled:
+            resp.success = False
+            resp.message = 'Manual deadman L2 is held; release it first'
+            return resp
+
+        odom = self._get_odom_bf_pose()
+        if odom is None:
+            resp.success = False
+            resp.message = 'TF odom->base_footprint unavailable'
+            return resp
+
+        self.undock_start_odom = odom
+        self._set_state('UNDOCKING', f'driving straight forward {self.undock_dist:.2f}m')
+        resp.success = True
+        resp.message = (
+            f'Undock started: straight forward {self.undock_dist:.2f}m '
+            f'(firm push {self.undock_push_vel:.2f}m/s for {self.undock_push_dist:.2f}m)'
+        )
+        return resp
+
+    def _srv_cancel(self, req, resp):
+        if self.state == 'IDLE':
+            resp.success = True
+            resp.message = 'Already IDLE'
+            return resp
+        self._abort('cancelled_by_user')
+        resp.success = True
+        resp.message = 'Cancelled active dock/undock and stopped'
+        return resp
+
+    # --- Control loop (20 Hz) ---
+    def _control_loop(self):
+        if self.state == 'IDLE':
+            return
+
+        elapsed = time.monotonic() - self.state_enter_t
+
+        if self.state == 'STAGING':
+            if elapsed > self.staging_timeout_s:
+                self._abort('staging_timeout')
+            return
+
+        if self.state == 'WAIT_TAG':
+            err = self._compute_robot_vs_dock()
+            if err is not None and err[3] == 'tag' and err[4] <= 1.0:
+                self._set_state('APPROACHING', f'tag locked (x={err[0]:.3f}m, y={err[1]:.3f}m, yaw={math.degrees(err[2]):.1f}deg)')
+                return
+            if elapsed > self.tag_wait_staging_s:
+                self._abort(f'tag not visible after {self.tag_wait_staging_s:.1f}s at staging')
+            return
+
+        if self.state == 'APPROACHING':
+            if elapsed > self.approach_timeout_s:
+                self._abort('approach_timeout')
+                return
+
+            err = self._compute_robot_vs_dock()
+            if err is None:
+                self._abort('tf_unavailable')
+                return
+            x_err, y_err, yaw_err, source, tag_age = err
+
+            if tag_age > self.tag_lost_abort_s:
+                self._abort(f'tag_lost_{tag_age:.1f}s')
+                return
+            if x_err < -0.05:
+                self._abort(f'overshoot_x={x_err:.3f}m')
+                return
+            if abs(y_err) > 0.35 or abs(yaw_err) > 0.70:
+                self._abort(f'deviation_y={y_err:.3f}m_yaw={math.degrees(yaw_err):.1f}deg')
+                return
+
+            # Goal check
+            if (x_err <= self.stop_x_tol and abs(y_err) <= self.stop_y_tol and abs(yaw_err) <= self.stop_yaw_tol) or (x_err <= self.stop_x_hard):
+                self._finish(
+                    f'docked (x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, '
+                    f'yaw={math.degrees(yaw_err):.1f}deg, src={source})'
+                )
+                return
+
+            # Reverse controller:
+            # y_err > 0 (robot left of centerline) -> nose slightly left (yaw_target > 0)
+            # so reversing (v < 0) steers the rear right toward y = 0.
+            lat_scale = clamp(x_err / 0.12, 0.25, 1.0)
+            yaw_target = clamp(lat_scale * 1.4 * y_err, -0.25, 0.25)
+            omega = clamp(1.5 * (yaw_target - yaw_err), -self.w_max, self.w_max)
+
+            if abs(yaw_err) > 0.30:
+                v = 0.0
+            else:
+                v_mag = clamp(0.25 * x_err, self.v_min, self.v_max)
+                if abs(yaw_err) > 0.15:
+                    v_mag *= max(0.3, 1.0 - abs(yaw_err) / 0.35)
+                v = -v_mag
+
+            tw = Twist()
+            tw.linear.x = float(v)
+            tw.angular.z = float(omega)
+            self.cmd_pub.publish(tw)
+
+            self._log_tick += 1
+            if self._log_tick % 10 == 1:
+                self.get_logger().info(
+                    f'[APPROACHING {source}] x={x_err*100:.1f}cm y={y_err*100:.1f}cm '
+                    f'yaw={math.degrees(yaw_err):.1f}deg | v={v:.3f} w={omega:.3f} tag_age={tag_age:.2f}s'
+                )
+            return
+
+        if self.state == 'UNDOCKING':
+            if elapsed > self.undock_timeout_s:
+                self._abort('undock_timeout')
+                return
+            odom = self._get_odom_bf_pose()
+            if odom is None or self.undock_start_odom is None:
+                self._abort('odom_unavailable')
+                return
+            x0, y0, yaw0 = self.undock_start_odom
+            x, y, yaw = odom
+            # Forward progress along initial heading
+            prog = (x - x0) * math.cos(yaw0) + (y - y0) * math.sin(yaw0)
+            rem = self.undock_dist - prog
+            if rem <= 0.015:
+                self._finish(f'undocked ({prog:.3f}m forward)')
+                return
+            if prog < self.undock_push_dist:
+                v = self.undock_push_vel
+            else:
+                v = clamp(0.45 * rem, 0.06, self.undock_cruise_vel)
+            yaw_err = normalize_angle(yaw - yaw0)
+            omega = clamp(-1.8 * yaw_err, -0.35, 0.35)
+            tw = Twist()
+            tw.linear.x = float(v)
+            tw.angular.z = float(omega)
+            self.cmd_pub.publish(tw)
+
+            self._log_tick += 1
+            if self._log_tick % 10 == 1:
+                self.get_logger().info(
+                    f'[UNDOCKING] prog={prog:.3f}/{self.undock_dist:.2f}m yaw_err={math.degrees(yaw_err):.1f}deg v={v:.2f} w={omega:.2f}'
+                )
+
+    def _status_tick(self):
+        err = self._compute_robot_vs_dock()
+        gx, gy, gyaw = self._staging_goal_base_link()
+        payload = {
+            'state': self.state,
+            'last_result': self.last_result,
+            'manual_enabled': self.manual_enabled,
+            'staging_goal_base_link_map': {
+                'x': round(gx, 4),
+                'y': round(gy, 4),
+                'yaw_deg': round(math.degrees(gyaw), 2),
+            },
+        }
+        if err is not None:
+            x_err, y_err, yaw_err, source, tag_age = err
+            payload['pose_source'] = source
+            payload['tag_visible'] = (tag_age <= 1.0)
+            payload['tag_age_s'] = round(tag_age, 2) if tag_age < 900 else None
+            payload['offset_vs_dock'] = {
+                'x_m': round(x_err, 4),
+                'y_m': round(y_err, 4),
+                'yaw_deg': round(math.degrees(yaw_err), 2),
+            }
+            payload['skip_staging_ready'] = self._can_skip_staging(err)
+        else:
+            payload['offset_vs_dock'] = None
+
+        msg = String()
+        msg.data = json.dumps(payload)
+        self.status_pub.publish(msg)
+
+
+def main():
+    rclpy.init()
+    node = TondoDockNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if node.state != 'IDLE':
+            node._publish_stop()
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

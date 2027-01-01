@@ -1,0 +1,10 @@
+# Request: simple file name only, e.g. site_a. PCD and YAML are stored together.
+string file_name
+bool save
+bool load
+---
+# Response
+bool success
+string message
+string output_path
+int32 points_loaded

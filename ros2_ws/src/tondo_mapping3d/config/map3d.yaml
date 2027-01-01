@@ -1,0 +1,21 @@
+map3d:
+  ros__parameters:
+    map_frame: map
+    input_topic: /kinect/depth/points
+    tilt_state_topic: /kinect/tilt/state
+    tilt_cmd_topic: /kinect/tilt/cmd
+    odom_topic: /odom
+    teleop_enable_topic: /teleop/enable
+    data_directory: /maps/mapping3d
+    voxel_size: 0.05
+    point_stride: 8
+    max_points: 300000
+    min_range: 0.5
+    max_range: 4.0
+    sweep_tilt_angles_deg: [-20.0, -10.0, 0.0, 10.0, 20.0]
+    settle_timeout_sec: 8.0
+    stable_duration_sec: 0.6
+    tilt_tolerance_deg: 0.5
+    feedback_timeout_sec: 1.0
+    max_frames_per_angle: 3
+    odom_timeout_sec: 2.0
