@@ -92,10 +92,8 @@ services:
       - /dev/input:/dev/input
       # SDL can use host udev database without making the container privileged.
       - /run/udev:/run/udev:ro
-      # Bind mounts keep the existing tondo-base image deployable. A rebuilt
-      # image also works: start_joystick.py falls back to its installed copy.
-      - ../docker/joystick/start_joystick.py:/opt/tondo/start_joystick.py:ro
-      - ../ros2_ws/src/joystick_pkg/joystick_pkg/joy_supervisor.py:/opt/tondo/joy_supervisor.py:ro
+      # The supervisor and launcher are baked into the image; rebuild after edits.
+      # Keep only the host devices needed for controller access and SDL udev data.
     device_cgroup_rules:
       - "c 13:* rmw"
     group_add:
@@ -173,12 +171,11 @@ services:
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     volumes:
       - ../maps:/maps:ro
-      - ../ros2_ws/src/tondo_bringup/config/nav2_params.yaml:/config/nav2_params.yaml:ro
     command: >-
       ros2 launch nav2_bringup localization_launch.py
       use_sim_time:=false autostart:=true use_composition:=False
       map:=/maps/mesiano_2.yaml
-      params_file:=/config/nav2_params.yaml
+      params_file:=/ros2_ws/install/tondo_bringup/share/tondo_bringup/config/nav2_params.yaml
 
   nav2:
     <<: *x-common
@@ -334,6 +331,5 @@ services:
     restart: 'no'
     stdin_open: true
     tty: true
-    volumes:
-      - "../ros2_ws/src:/ros2_ws/src:rw"
+    # Sources and the installed workspace are baked in; rebuild the image after edits.
     command: ["bash"]

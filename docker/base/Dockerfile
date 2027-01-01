@@ -71,17 +71,20 @@ COPY docker/base/entrypoint.sh /entrypoint.sh
 COPY docker/config/cyclonedds.xml /etc/cyclonedds.xml
 RUN chmod 0755 /entrypoint.sh
 
-# Pre-build the core packages with the default (isolated) install layout, so
-# the Kinect image can later add tondo_kinect_v1 into the same install space.
+# Bake the complete workspace into the image. Source changes invalidate only
+# this COPY/build layer; system packages and pip dependencies stay cached.
+# Kinect is included here so tondo-kinect only adds its native dependencies.
 COPY ros2_ws/src /ros2_ws/src
 RUN . /opt/ros/jazzy/setup.bash \
     && colcon build \
         --base-paths /ros2_ws/src \
         --build-base /ros2_ws/build \
         --install-base /ros2_ws/install \
-        --packages-ignore tondo_kinect_v1 \
         --parallel-workers 2 \
-        --event-handlers console_direct-
+        --event-handlers console_direct- \
+    && . /ros2_ws/install/setup.bash \
+    && ros2 pkg prefix tondo_bringup >/dev/null \
+    && ros2 pkg prefix tondo_kinect_v1 >/dev/null
 
 RUN chown -R "${USER_UID}:${USER_GID}" /ros2_ws
 

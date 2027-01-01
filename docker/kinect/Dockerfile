@@ -1,8 +1,7 @@
 # Tondo v3 — Microsoft Kinect v1 (Xbox NUI) image.
 #
-# The base image pre-builds every package except this one, so the Kinect layer
-# adds libfreenect/PortAudio and colcon-builds tondo_kinect_v1 into the very
-# same /ros2_ws install space.
+# tondo-base already contains the complete colcon workspace, including Kinect.
+# This layer adds only libfreenect/PortAudio and inherits that workspace.
 #
 # Build context is the REPOSITORY ROOT:
 #   docker build -f docker/kinect/Dockerfile -t tondo-kinect:jazzy .
@@ -38,20 +37,9 @@ RUN apt-get update \
         || pip3 install --no-cache-dir --break-system-packages sounddevice) \
     && python3 -c "import numpy, sounddevice"
 
-COPY ros2_ws/src/tondo_kinect_v1 /ros2_ws/src/tondo_kinect_v1
-
 RUN . /opt/ros/jazzy/setup.bash \
     && . /ros2_ws/install/setup.bash \
-    && colcon build \
-        --base-paths /ros2_ws/src \
-        --build-base /ros2_ws/build \
-        --install-base /ros2_ws/install \
-        --packages-select tondo_kinect_v1 \
-        --event-handlers console_direct- \
-    && . /ros2_ws/install/setup.sh \
     && python3 -c "import tondo_kinect_v1.doa_math, tondo_kinect_v1.freenect_driver"
-
-RUN chown -R "${USER_UID}:${USER_GID}" /ros2_ws
 
 WORKDIR /ros2_ws
 USER ${USER_UID}:${USER_GID}
