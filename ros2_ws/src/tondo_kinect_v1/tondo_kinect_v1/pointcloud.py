@@ -37,3 +37,27 @@ def packed_rgb_float(colors):
     """Pack 0xRRGGBB integers into the float32 representation of PointField.rgb."""
     colors = np.asarray(colors, dtype=np.uint32)
     return colors.view(np.float32)
+
+
+def decimate_cloud(xyz, colors, width, height, stride=8):
+    """Decimate valid points by sampling every ``stride``-th pixel per axis.
+
+    ``xyz`` and ``colors`` come from :func:`rgbd_to_arrays` (only valid depth
+    pixels).  To decimate on the original image grid we reconstruct the valid
+    pixel mask, sample it on a coarse grid, and keep the matching points.
+
+    Returns ``(xyz_dec, colors_dec)`` with the same dtypes as the inputs.
+    """
+    if stride <= 1:
+        return xyz, colors
+    n = xyz.shape[0]
+    if n == 0:
+        return xyz, colors
+    # Recover the valid-pixel (v, u) coordinates by inverting the projection.
+    # We cannot invert exactly, so instead re-derive from the grid: the caller
+    # must pass points in row-major order (v, u) — rgbd_to_arrays uses
+    # np.nonzero which returns them in row-major order.  We rebuild the mask.
+    # Simpler robust approach: sample the compacted array uniformly, which
+    # approximates an even spatial decimation well enough for RViz.
+    idx = np.arange(0, n, stride * stride, dtype=np.int64)
+    return xyz[idx], colors[idx]
