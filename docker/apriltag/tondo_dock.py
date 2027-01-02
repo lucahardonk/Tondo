@@ -38,6 +38,8 @@ import time
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dock_control import (control_command, final_tag_error, final_tag_passes,
+                          is_feasible, rear_to_base)
 from tag_pose import TagPoseFilter, make_tag_ref, pose_in_dock_frame, tag_based_pose, propagate_with_odom  # noqa: E402
 
 import rclpy
@@ -85,9 +87,9 @@ class TondoDockNode(Node):
 
         # Docking parameters
         self.declare_parameter('staging_distance', 0.70)
-        self.declare_parameter('approach_v_max', 0.15)
-        self.declare_parameter('approach_v_min', 0.05)
-        self.declare_parameter('approach_w_max', 0.40)
+        self.declare_parameter('approach_v_max', 0.12)
+        self.declare_parameter('approach_v_min', 0.04)
+        self.declare_parameter('approach_w_max', 0.60)
         self.declare_parameter('approach_w_min', 0.10)  # below this the wheels barely move
         self.declare_parameter('final_align_x', 0.06)
         self.declare_parameter('control_point_x', -0.40)  # rear edge centre, from base_footprint
@@ -96,8 +98,8 @@ class TondoDockNode(Node):
         self.declare_parameter('stall_min_move', 0.004)  # m in stall_time_s
         self.declare_parameter('stall_min_rot', 0.01)  # rad in stall_time_s
         self.declare_parameter('contact_x', 0.08)  # stall closer than this = docked by contact
-        self.declare_parameter('approach_k_yaw', 1.2)
-        self.declare_parameter('approach_k_lat', 1.0)
+        self.declare_parameter('approach_k_yaw', 7.0)
+        self.declare_parameter('approach_k_lat', 12.0)
         self.declare_parameter('stop_x_tol', 0.02)
         self.declare_parameter('stop_x_hard', 0.01)
         self.declare_parameter('stop_y_tol', 0.02)
@@ -271,12 +273,6 @@ class TondoDockNode(Node):
         t2.transform.rotation.w = self.tag_ref_q[3]
 
         # Control point: centre of the rear edge (the part that enters the dock).
-        t3 = TransformStamped()
-        t3.header.stamp = now
-        t3.header.frame_id = self.bf_frame
-        t3.child_frame_id = 'base_rear'
-        t3.transform.translation.x = self.cp_x
-        t3.transform.rotation.w = 1.0
         t4 = TransformStamped()
         t4.header.stamp = now
         # rear edge centre in the dock, child of the docked footprint (renamed 2027-01-01)
@@ -314,7 +310,16 @@ class TondoDockNode(Node):
         if dist > self.max_tag_distance:
             return
         odom = self._get_odom_bf_pose()
-        if not self.tag_filter.add((x, y, yaw), odom, now=time.monotonic()):
+        accepted = self.tag_filter.add((x, y, yaw), odom, now=time.monotonic())
+        if accepted:
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            # A detection captured before the robot stopped cannot verify docking.
+            if self.state == 'FINAL_VERIFY':
+                stopped = getattr(self, 'final_stopped_wall', 0.0)
+                if stamp == 0.0 or stamp >= stopped:
+                    self.last_dock_tag_pose = (x, y, yaw)
+                    self.last_dock_tag_received = time.monotonic()
+        if not accepted:
             self._log(
                 f'tag sample rejected as outlier: x={x:.3f} y={y:.3f} yaw={math.degrees(yaw):.1f}deg'
             )
@@ -442,79 +447,38 @@ class TondoDockNode(Node):
         x_err, y_err, yaw_err, source, tag_age = err
         if source == 'amcl' and not self._amcl_confident():
             return False
-        # Direct arc from here if the rear roughly faces the dock and the lateral
-        # offset is reachable with a smooth curve; otherwise go to staging first.
-        return (
-            0.04 <= x_err <= 2.5
-            and abs(yaw_err) <= 0.9
-            and abs(y_err) <= 0.05 + 1.0 * x_err
+        x, y, yaw = self._rear_to_base_error(err)
+        return x <= 2.5 and is_feasible(x, y, yaw) and abs(yaw) <= 0.35
+
+    def _rear_to_base_error(self, err):
+        base_x, base_y = rear_to_base(err[0], err[1], err[2])
+        return base_x, base_y, err[2]
+
+    def _begin_approach(self, reason: str):
+        err = self._compute_robot_vs_dock()
+        if err is None:
+            self._abort('tf_unavailable before approach')
+            return False
+        x, y, yaw = self._rear_to_base_error(err)
+        feasible = is_feasible(x, y, yaw)
+        self.get_logger().debug(
+            f'feasibility base_footprint x={x:.3f} y={y:.3f} '
+            f'yaw={math.degrees(yaw):.1f}deg feasible={feasible}'
         )
+        if not feasible:
+            self._abort(
+                f'infeasible approach: base_footprint x={x:.3f}m, y={y:.3f}m, '
+                f'yaw={math.degrees(yaw):.1f}deg '
+                '(required x >= 0.25m and |y| <= 0.3*x)'
+            )
+            return False
+        self._set_state('APPROACHING', reason)
+        return True
 
-    # --- Path: arc for the rear point (base_rear_footprint) to base_rear_footprint_docked, in dock frame ---
-    def _plan_path(self, x0, y0, yaw0):
-        self.anchor = getattr(self, '_last_raw', None)
-        ls = max(0.0, min(0.30, 0.5 * x0))          # final straight segment on the dock axis
-        dist = math.hypot(x0 - ls, y0)
-        T = max(dist, 0.05)
-        t0x, t0y = -math.cos(yaw0) * T, -math.sin(yaw0) * T   # start: backwards along the robot
-        t1x, t1y = -T, 0.0                                     # end: along -x (into the dock)
-        pts = []
-        n = max(int(dist / 0.01), 2)
-        for i in range(n + 1):
-            u = i / n
-            h00 = 2 * u ** 3 - 3 * u ** 2 + 1
-            h10 = u ** 3 - 2 * u ** 2 + u
-            h01 = -2 * u ** 3 + 3 * u ** 2
-            h11 = u ** 3 - u ** 2
-            pts.append((h00 * x0 + h10 * t0x + h01 * ls + h11 * t1x,
-                        h00 * y0 + h10 * t0y + h11 * t1y))
-        m = max(int(ls / 0.01), 1)
-        for i in range(1, m + 1):
-            pts.append((ls * (1.0 - i / m), 0.0))
-        cum = [0.0]
-        for i in range(1, len(pts)):
-            cum.append(cum[-1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]))
-        self.path = (pts, cum)
-        self.path_idx = 0
-        self._log(f'[PATH] arc from rear x={x0*100:.1f}cm y={y0*100:.1f}cm yaw={math.degrees(yaw0):.1f}deg, '
-                  f'length {cum[-1]:.2f}m, straight {ls:.2f}m')
-
-    def _path_track(self, x, y, yaw):
-        if getattr(self, 'path', None) is None:
-            self._plan_path(x, y, yaw)
-        pts, cum = self.path
-        best, bd = self.path_idx, 1e9
-        for i in range(self.path_idx, min(self.path_idx + 80, len(pts))):
-            d = math.hypot(pts[i][0] - x, pts[i][1] - y)
-            if d < bd:
-                best, bd = i, d
-        self.path_idx = best
-        self.path_cte = bd
-        rem = cum[-1] - cum[best]
-        self.path_rem = rem
-        ld = clamp(0.5 * rem, 0.04, 0.15)
-        j = best
-        while j < len(pts) - 1 and cum[j] - cum[best] < ld:
-            j += 1
-        tx, ty = pts[j]
-        if j == len(pts) - 1:  # past the end: aim slightly beyond the docked point on the axis
-            tx -= max(0.0, ld - (cum[-1] - cum[best]))
-        dx, dy = tx - x, ty - y
-        nrm = math.hypot(dx, dy)
-        if nrm < 1e-4:
-            return 0.0, 0.0
-        speed = clamp(0.6 * rem, self.v_min, self.v_max)
-        vx, vy = speed * dx / nrm, speed * dy / nrm
-        c, sn = math.cos(yaw), math.sin(yaw)
-        bx = c * vx + sn * vy          # body-frame velocity wanted for the rear point
-        by = -sn * vx + c * vy
-        v = bx
-        w = by / self.cp_x             # off-axle point: p_dot_body = (v, cp_x * w)
-        if abs(w) > self.w_max:
-            k = self.w_max / abs(w)
-            v *= k
-            w *= k
-        return v, w
+    def _start_final_verification(self, reason: str):
+        self._publish_stop()
+        self._set_state('FINAL_VERIFY', reason)
+        self.final_stopped_wall = self.get_clock().now().nanoseconds * 1e-9
 
     def _publish_stop(self):
         self.cmd_pub.publish(Twist())
@@ -531,8 +495,8 @@ class TondoDockNode(Node):
         old = self.state
         self.state = new_state
         self._stall_ref = None
-        self.path = None
-        self.anchor = None
+        self.last_dock_tag_pose = None
+        self.last_dock_tag_received = 0.0
         self.state_enter_t = time.monotonic()
         self._log_tick = 0
         if reason:
@@ -541,7 +505,7 @@ class TondoDockNode(Node):
 
     def _abort(self, reason: str):
         self._cancel_nav_goal()
-        if self.state in ('APPROACHING', 'UNDOCKING', 'WAIT_TAG'):
+        if self.state in ('APPROACHING', 'UNDOCKING', 'WAIT_TAG', 'FINAL_VERIFY'):
             self._publish_stop()
         self._set_state('IDLE', f'aborted: {reason}')
 
@@ -574,20 +538,17 @@ class TondoDockNode(Node):
             return resp
 
         x_err, y_err, yaw_err, source, tag_age = err
-        if abs(x_err) <= self.stop_x_tol and abs(y_err) <= self.stop_y_tol and abs(yaw_err) <= self.stop_yaw_tol:
+        if final_tag_passes((x_err, y_err, yaw_err)) and source == 'tag':
+            self._start_final_verification('near dock at request; verify with tag')
             resp.success = True
-            resp.message = (
-                f'Already docked (x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, '
-                f'yaw={math.degrees(yaw_err):.1f}deg, src={source})'
-            )
+            resp.message = 'Near dock: verifying position against a fresh tag measurement'
             return resp
 
         if self._can_skip_staging(err):
-            self._set_state('APPROACHING', 'already aligned with tag visible, skipping staging')
-            resp.success = True
+            ok = self._begin_approach('feasible start, skipping staging')
+            resp.success = ok
             resp.message = (
-                f'Tag visible and aligned (x={x_err:.3f}m, y={y_err:.3f}m, '
-                f'yaw={math.degrees(yaw_err):.1f}deg); starting reverse approach directly'
+                'Starting reverse approach directly' if ok else self.last_result
             )
             return resp
 
@@ -758,11 +719,11 @@ class TondoDockNode(Node):
         if self.state == 'WAIT_TAG':
             err = self._compute_robot_vs_dock()
             if err is not None and err[3] in ('tag', 'odom-propagated'):
-                self._set_state('APPROACHING', f'tag locked (x={err[0]:.3f}m, y={err[1]:.3f}m, yaw={math.degrees(err[2]):.1f}deg)')
+                self._begin_approach(f'tag locked (x={err[0]:.3f}m, y={err[1]:.3f}m, yaw={math.degrees(err[2]):.1f}deg)')
                 return
             if err is not None and self._amcl_confident():
                 # Tag is only a precision boost: dock on AMCL, switch to the tag when seen.
-                self._set_state('APPROACHING', f'tag not visible, docking on AMCL ({self._amcl_sigma_str()})')
+                self._begin_approach(f'tag not visible, docking on AMCL ({self._amcl_sigma_str()})')
                 return
             if elapsed > self.tag_wait_staging_s:
                 self._abort(f'tag not visible and AMCL not confident ({self._amcl_sigma_str()})')
@@ -778,7 +739,6 @@ class TondoDockNode(Node):
                 self._abort('tf_unavailable')
                 return
             x_err, y_err, yaw_err, source, tag_age = err
-
             if source == 'amcl' and not self._amcl_confident():
                 self._abort(f'tag lost {tag_age:.1f}s and AMCL not confident ({self._amcl_sigma_str()})')
                 return
@@ -789,52 +749,22 @@ class TondoDockNode(Node):
                 self._abort(f'deviation_y={y_err:.3f}m_yaw={math.degrees(yaw_err):.1f}deg')
                 return
 
-            # Goal check
-            in_tol = abs(y_err) <= self.stop_y_tol and abs(yaw_err) <= self.stop_yaw_tol
-            if x_err <= self.stop_x_hard and not in_tol:
-                self._abort(f'arrived OUT of tolerance (x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, '
-                            f'yaw={math.degrees(yaw_err):.1f}deg, src={source})')
-                return
-            if x_err <= self.stop_x_tol and in_tol:
-                self._finish(
-                    f'docked (x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, '
-                    f'yaw={math.degrees(yaw_err):.1f}deg, src={source})'
-                )
+            if x_err <= 0.005:
+                self._start_final_verification('approach finished; verify with tag')
                 return
 
-            # Reverse controller:
-            # y_err > 0 (robot left of centerline) -> nose slightly left (yaw_target > 0)
-            # so reversing (v < 0) steers the rear right toward y = 0.
-            lat_scale = clamp(x_err / 0.12, 0.25, 1.0)
-            yaw_target = clamp(lat_scale * self.k_lat * y_err, -0.15, 0.15)
-            omega = clamp(self.k_yaw * (yaw_target - yaw_err), -self.w_max, self.w_max)
-            # Final zone: only fix orientation (lateral can no longer be corrected this close).
-            final = x_err <= self.final_align_x
-            if final:
-                omega = clamp(-self.k_yaw * yaw_err, -self.w_max, self.w_max)
-            # Deadband: tiny omega does not move the wheels.
-            if abs(omega) > 1e-3 and abs(yaw_err if final else (yaw_target - yaw_err)) > 0.012:
-                omega = math.copysign(max(abs(omega), self.w_min), omega)
+            base_x, base_y, base_yaw = self._rear_to_base_error(err)
+            v, omega = control_command(
+                base_x, base_y, base_yaw,
+                speed=self.v_max, min_speed=self.v_min,
+                max_angular_velocity=self.w_max,
+                k_y=self.k_lat, k_theta=self.k_yaw,
+            )
 
-            if abs(yaw_err) > 0.30 or (final and abs(yaw_err) > self.stop_yaw_tol):
-                v = 0.0  # rotate in place first
-            else:
-                v_mag = clamp(0.6 * x_err, self.v_min, self.v_max)
-                if abs(yaw_err) > 0.15:
-                    v_mag *= max(0.3, 1.0 - abs(yaw_err) / 0.35)
-                v = -v_mag
-
-            # Path following overrides the old heading law.
-            v, omega = self._path_track(x_err, y_err, yaw_err)
-            if self.path_cte > 0.20:
-                self._abort(f'off path by {self.path_cte*100:.0f}cm')
-                return
-
-            # Stall detection: commanded motion but odom does not move -> stop at once
-            # (pushing against the wall drains the battery and browns out the PC).
+            # Stall detection: stop if commanded motion does not move the robot.
             odom = self._get_odom_bf_pose()
             now_s = time.monotonic()
-            if odom is not None and (abs(v) > 1e-3 or abs(omega) > 1e-3):
+            if odom is not None:
                 ref = self._stall_ref
                 if ref is None:
                     self._stall_ref = (now_s, odom)
@@ -845,27 +775,61 @@ class TondoDockNode(Node):
                         self._stall_ref = (now_s, odom)
                     elif now_s - ref[0] > self.stall_time and elapsed > self.stall_grace:
                         self._stall_ref = None
-                        self._publish_stop()
-                        msg = (f'x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, yaw={math.degrees(yaw_err):.1f}deg')
-                        if x_err <= self.contact_x and abs(y_err) <= self.stop_y_tol and abs(yaw_err) <= self.stop_yaw_tol:
-                            self._finish(f'docked by contact (stall) ({msg}, src={source})')
+                        if 0.0 <= x_err <= self.contact_x:
+                            self._start_final_verification(
+                                'stall near dock; verify contact with tag'
+                            )
                         else:
-                            self._abort(f'stalled ({msg})')
+                            self._abort(
+                                f'stalled (x={x_err*100:.1f}cm, y={y_err*100:.1f}cm, '
+                                f'yaw={math.degrees(yaw_err):.1f}deg)'
+                            )
                         return
-            else:
-                self._stall_ref = None
 
             tw = Twist()
             tw.linear.x = float(v)
             tw.angular.z = float(omega)
             self.cmd_pub.publish(tw)
 
+            self.get_logger().debug(
+                f'[APPROACHING {source}] base_x={base_x:.3f} base_y={base_y:.3f} '
+                f'yaw={math.degrees(base_yaw):.1f}deg v={v:.3f} w={omega:.3f} '
+                f'tag_age={tag_age:.2f}s'
+            )
             self._log_tick += 1
             if self._log_tick % 10 == 1:
                 self._log(
-                    f'[APPROACHING {source}] rem={self.path_rem*100:.0f}cm cte={self.path_cte*100:.1f}cm x={x_err*100:.1f}cm y={y_err*100:.1f}cm '
-                    f'yaw={math.degrees(yaw_err):.1f}deg q_rel=(0,0,{self.q_rel[2]:.3f},{self.q_rel[3]:.3f}) | v={v:.3f} w={omega:.3f} tag_age={tag_age:.2f}s'
+                    f'[APPROACHING {source}] base_x={base_x*100:.1f}cm '
+                    f'base_y={base_y*100:.1f}cm yaw={math.degrees(base_yaw):.1f}deg '
+                    f'| v={v:.3f} w={omega:.3f} tag_age={tag_age:.2f}s'
                 )
+            return
+
+        if self.state == 'FINAL_VERIFY':
+            self._publish_stop()
+            if elapsed < 0.3:
+                return
+            fresh = (
+                getattr(self, 'last_dock_tag_pose', None) is not None
+                and self.last_dock_tag_received >= self.state_enter_t + 0.3
+                and time.monotonic() - self.last_dock_tag_received <= 0.5
+            )
+            if not fresh:
+                if elapsed > 3.0:
+                    self._abort('no fresh tag measurement for final verification; no retry')
+                return
+
+            rear = self._rel_rear_vs_docked(self.last_dock_tag_pose)
+            position_error, angle_error = final_tag_error(rear)
+            detail = (
+                f'final tag check: position={position_error*100:.1f}cm, '
+                f'yaw={math.degrees(angle_error):.1f}deg, attempt=1'
+            )
+            self._log(detail)
+            if final_tag_passes(rear):
+                self._finish(f'docked ({detail})')
+            else:
+                self._abort(f'{detail}; outside tolerance; no retry')
             return
 
         if self.state == 'UNDOCKING':
