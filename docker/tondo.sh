@@ -9,8 +9,8 @@
 #   ./docker/tondo.sh config [profiles...]  Render the resolved Compose file
 #   ./docker/tondo.sh help
 #
-# Profiles: drive lidar kinect nav voice dev ('all' = drive lidar kinect nav
-# voice). Omitting them selects "drive lidar".
+# Profiles: drive lidar kinect nav voice collision dev ('all' = drive lidar
+# kinect nav voice). Omitting them selects "drive lidar collision".
 
 set -euo pipefail
 
@@ -20,8 +20,8 @@ COMPOSE_FILE="$SCRIPT_DIR/compose.yaml"
 ENV_FILE="$REPO_ROOT/.env"
 [[ -f "$ENV_FILE" ]] || ENV_FILE="$REPO_ROOT/.env.example"
 
-DEFAULT_PROFILES=(drive lidar)
-ALL_PROFILES=(drive lidar kinect nav voice)
+DEFAULT_PROFILES=(drive lidar collision)
+ALL_PROFILES=(drive lidar kinect nav voice collision)
 
 usage() {
   sed -n '3,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'

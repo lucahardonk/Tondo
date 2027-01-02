@@ -1,6 +1,6 @@
 # Tondo robot v3 — modular Docker Compose stack.
 #
-# Profiles: drive lidar kinect nav mapping3d voice dev
+# Profiles: drive lidar kinect nav mapping3d voice collision dev
 #   docker compose --profile drive --profile lidar up -d
 #   docker/tondo.sh up [profiles...] wraps the everyday commands.
 #
@@ -184,6 +184,18 @@ services:
     group_add:
       - "${AUDIO_GID:-29}"
     command: ["bash", "-c", "echo 'Voice service ready' && exec sleep infinity"]
+
+  # --- IMU collision detection (no device access) --------------------------
+  collision:
+    <<: *x-common
+    profiles: [collision]
+    build:
+      context: ..
+      dockerfile: docker/collision/Dockerfile
+    image: tondo-collision:${TONDO_IMAGE_TAG:-jazzy}
+    volumes:
+      - ../ros2_ws/src/tondo_collision_interfaces:/ros2_ws/collision_src/tondo_collision_interfaces:ro
+      - ../ros2_ws/src/tondo_collision_detect:/ros2_ws/collision_src/tondo_collision_detect:ro
 
   # --- dev -----------------------------------------------------------------
   dev:
