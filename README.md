@@ -233,7 +233,7 @@ Il servizio `charger` (profilo `charger`) non ricostruisce l'immagine: il pacche
 - [ ] IMU barometer: use /imu/pressure (Pa) to estimate which floor the robot is on (reference pressure per floor, drift compensation); later.
 - [ ] IMU improvements (redearch review): gyro bias calibration at startup + zero-velocity update when still; publish /imu/data_raw (no orientation); /diagnostics (rate, checksum errors, reconnects, bias); timestamp on receipt minus fixed latency; REP-103 axis check (flat acc z +9.8, CCW gyro z > 0, nose down acc x > 0) and board quaternion convention.
 - [x] EKF accelerations (2027-01-02): tried ax/ay, removed (about 3 cm/s creep at rest: ax bias 0.33 m/s^2 from 1.9 deg IMU pitch); gyro covariance set to 1e-4.
-- [ ] Laser odometry: rf2o_laser_odometry fusing vx and vyaw into the local EKF, no TF (Hermes research on branch research/laser-odometry, docs/research/laser_odometry_ekf.md; written against the old EKF config, update before implementing).
+- [ ] Laser odometry: rf2o_laser_odometry fusing vx and vyaw into the local EKF as a third source, no TF (proposal: [docs/laser-odometry-rf2o.md](docs/laser-odometry-rf2o.md)).
 - [ ] AMCL: remaining error (1.86 m seen on 2.03 m, jumps up to 8 cm on the way back) is the map; remap the room with the calibrated odometry and retest.
 - [ ] Lidar keeps spinning after shutdown (USB power stays on): enable NUC BIOS "Deep S4/S5" (Power > Secondary Power Settings).
 - [ ] docker-rplidar-1 does not restart after a shutdown (Exited 137, unless-stopped counts the shutdown stop as a manual stop): fix the restart policy or start order.
