@@ -238,6 +238,9 @@ Il servizio `charger` (profilo `charger`) non ricostruisce l'immagine: il pacche
 - [ ] Lidar keeps spinning after shutdown (USB power stays on): enable NUC BIOS "Deep S4/S5" (Power > Secondary Power Settings).
 - [ ] docker-rplidar-1 does not restart after a shutdown (Exited 137, unless-stopped counts the shutdown stop as a manual stop): fix the restart policy or start order.
 - [ ] ODrive idle/closed-loop services (deployed 2027-01-01, Luca to test): /odrive/idle keeps the motors idle and USB connected (/detach_odrive is an alias), /odrive/closed_loop re-enables them, latched /odrive/state reports closed_loop, idle or disconnected; copied into docker-odrive-1, include in next image rebuild.
+- [ ] Nav2: bring-up at boot fails if the AMCL map→base_footprint TF is not ready (lifecycle_manager aborts; manual RESET + STARTUP needed).
+- [ ] IMU collision detection to confirm dock contact vs unexpected hits (Hermes branch feat/imu-collision-detect, to test).
+- [ ] Final dock check: consider averaging tag samples as a cross-check of the odom pose.
 
 > **TODO (Luca, richiede root):** creare il symlink `/dev/tondo_arduino`. Regola di esempio: `SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="tondo_arduino", GROUP="dialout", MODE="0660"`.
 
