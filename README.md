@@ -105,11 +105,11 @@ Managed via `docker/compose.yaml` and `./docker/tondo.sh`:
 
 ### 🧭 Optional EKF (IMU + wheel odometry)
 
-With the `ekf` profile, `robot_localization` runs an Extended Kalman Filter at 50 Hz,
-fusing the wheel odometry (`/odom`, 50 Hz) with the IMU yaw rate (`/imu/data`, only
-`angular_velocity_z`). When the EKF is enabled, `diff_drive_bridge` stops publishing
-the `odom -> base_footprint` TF (param `publish_odom_tf`, set to `false` by
-`docker/tondo.sh` when the `ekf` profile is active).
+With the `ekf` profile, `robot_localization` runs an Extended Kalman Filter at 100 Hz
+(`predict_to_current_time`), in the classic 2D setup: wheel odometry (`/odom`) for vx, vy
+and the IMU gyro z (`/imu/data`) for vyaw. When the EKF is enabled, `diff_drive_bridge`
+stops publishing the `odom -> base_footprint` TF (param `publish_odom_tf`, set to `false`
+by `docker/tondo.sh` when the `ekf` profile is active).
 
 ```bash
 ./docker/tondo.sh up drive imu ekf
@@ -119,8 +119,17 @@ the `odom -> base_footprint` TF (param `publish_odom_tf`, set to `false` by
 | --- | --- | --- |
 | `publish_odom_tf` | `true` | `false` when EKF publishes the odom TF |
 | `odom_frame` / `base_frame` | `odom` / `base_footprint` | same frames as without EKF |
-| `frequency` | `50.0` | matches the wheel odometry rate |
+| `frequency` | `100.0` | with `predict_to_current_time`, no RViz extrapolation errors |
 | `two_d_mode` | `true` | planar robot |
+
+#### Calibrazione 2027-01-02 — ruote, IMU e AMCL tarati su prove reali
+
+| Cosa | Valore | Perché |
+| --- | --- | --- |
+| Raggio ruota | 0.1155 m (era 0.11) | 2.00 m misurati: 1.905 m con 0.11, 2.004 m con 0.1155 |
+| IMU in EKF | solo gyro z, covarianza 1e-4 | fermo per 30 s: gyro z 0 esatto; le accelerazioni davano ~3 cm/s di deriva da fermo, tolte |
+| Yaw | niente yaw AHRS né yaw ruote | lo yaw AHRS viene dal magnetometro, disturbato in casa; gyro 359.5° su giro da 360° |
+| AMCL | alpha1-4 0.05, update 0.10 m / 0.10 rad, sigma_hit 0.1, z_hit 0.8, z_rand 0.2, max_beams 120, resample 2 | su 2 m AMCL vede 1.86 m (prima 1.23), salti max 8 cm (prima 16); update a 0.05 non migliora, il limite è la mappa |
 
 ---
 
@@ -223,7 +232,11 @@ Il servizio `charger` (profilo `charger`) non ricostruisce l'immagine: il pacche
 - [ ] Test the speaker (audio output on the robot).
 - [ ] IMU barometer: use /imu/pressure (Pa) to estimate which floor the robot is on (reference pressure per floor, drift compensation); later.
 - [ ] IMU improvements (redearch review): gyro bias calibration at startup + zero-velocity update when still; publish /imu/data_raw (no orientation); /diagnostics (rate, checksum errors, reconnects, bias); timestamp on receipt minus fixed latency; REP-103 axis check (flat acc z +9.8, CCW gyro z > 0, nose down acc x > 0) and board quaternion convention.
-- [ ] EKF: also fuse IMU linear accelerations (ax, ay, gravity removed, on/off param) besides yaw rate; needs real imu_link pose, axis check and bias calibration; tune covariances (IMU vyaw ~1e-4, wheel vyaw 0.01-0.05).
+- [x] EKF accelerations (2027-01-02): tried ax/ay, removed (about 3 cm/s creep at rest: ax bias 0.33 m/s^2 from 1.9 deg IMU pitch); gyro covariance set to 1e-4.
+- [ ] Laser odometry: rf2o_laser_odometry fusing vx and vyaw into the local EKF, no TF (Hermes research on branch research/laser-odometry, docs/research/laser_odometry_ekf.md; written against the old EKF config, update before implementing).
+- [ ] AMCL: remaining error (1.86 m seen on 2.03 m, jumps up to 8 cm on the way back) is the map; remap the room with the calibrated odometry and retest.
+- [ ] Lidar keeps spinning after shutdown (USB power stays on): enable NUC BIOS "Deep S4/S5" (Power > Secondary Power Settings).
+- [ ] docker-rplidar-1 does not restart after a shutdown (Exited 137, unless-stopped counts the shutdown stop as a manual stop): fix the restart policy or start order.
 - [ ] ODrive idle/closed-loop services (deployed 2027-01-01, Luca to test): /odrive/idle keeps the motors idle and USB connected (/detach_odrive is an alias), /odrive/closed_loop re-enables them, latched /odrive/state reports closed_loop, idle or disconnected; copied into docker-odrive-1, include in next image rebuild.
 
 > **TODO (Luca, richiede root):** creare il symlink `/dev/tondo_arduino`. Regola di esempio: `SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="tondo_arduino", GROUP="dialout", MODE="0660"`.

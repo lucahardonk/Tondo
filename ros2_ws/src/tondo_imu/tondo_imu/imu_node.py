@@ -57,10 +57,12 @@ class YahboomImuNode(Node):
                                [0.01, 0.0, 0.0,
                                 0.0, 0.01, 0.0,
                                 0.0, 0.0, 0.01])
+        # Gyro: 1e-4 (std 0.01 rad/s). Measured at rest 2027-01-02: firmware zeroes
+        # the gyro when still, quantization 0.00107 rad/s; 0.01 rad/s covers slow drift.
         self.declare_parameter('angular_velocity_covariance',
-                               [0.01, 0.0, 0.0,
-                                0.0, 0.01, 0.0,
-                                0.0, 0.0, 0.01])
+                               [1e-4, 0.0, 0.0,
+                                0.0, 1e-4, 0.0,
+                                0.0, 0.0, 1e-4])
         self.declare_parameter('linear_acceleration_covariance',
                                [0.1, 0.0, 0.0,
                                 0.0, 0.1, 0.0,

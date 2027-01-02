@@ -1,12 +1,14 @@
 # Nav2 (ROS 2 Jazzy) — Tondo circular diff-drive robot on Raspberry Pi 5.
 # Tondo conservative footprint: convex hull of a circumscribed 16-gon around the plate and the wheels, with 0.02 m margin, base_footprint. Frequencies kept moderate for CPU headroom.
 amcl:
+  # Calibrato 2027-01-02 (test 2 m avanti e indietro): alpha 0.05 perche odometria EKF precisa,
+  # update ogni 10 cm, sigma_hit 0.1 e z_hit 0.8 per fidarsi di piu del laser. AMCL 1.86 m su 2.03, salti max 8 cm.
   ros__parameters:
     use_sim_time: false
-    alpha1: 0.2
-    alpha2: 0.2
-    alpha3: 0.2
-    alpha4: 0.2
+    alpha1: 0.05
+    alpha2: 0.05
+    alpha3: 0.05
+    alpha4: 0.05
     alpha5: 0.2
     base_frame_id: base_footprint
     beam_skip_distance: 0.5
@@ -19,7 +21,7 @@ amcl:
     laser_max_range: 12.0
     laser_min_range: 0.15
     laser_model_type: likelihood_field
-    max_beams: 60
+    max_beams: 120
     max_particles: 2000
     min_particles: 500
     odom_frame_id: odom
@@ -27,17 +29,17 @@ amcl:
     pf_z: 0.99
     recovery_alpha_fast: 0.0
     recovery_alpha_slow: 0.0
-    resample_interval: 1
+    resample_interval: 2
     robot_model_type: nav2_amcl::DifferentialMotionModel
     save_pose_rate: 0.5
-    sigma_hit: 0.2
+    sigma_hit: 0.1
     tf_broadcast: true
     transform_tolerance: 1.0
-    update_min_a: 0.2
-    update_min_d: 0.25
-    z_hit: 0.5
+    update_min_a: 0.10
+    update_min_d: 0.10
+    z_hit: 0.8
     z_max: 0.05
-    z_rand: 0.5
+    z_rand: 0.2
     z_short: 0.05
     scan_topic: /scan
     map_topic: map

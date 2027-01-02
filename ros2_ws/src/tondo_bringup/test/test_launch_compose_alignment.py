@@ -26,7 +26,7 @@ COMPOSE_PATH = next((p for p in COMPOSE_CANDIDATES if p and os.path.isfile(p)),
                     COMPOSE_CANDIDATES[0])
 
 # Valori misurati sui ruote del robot (wheel_radius, wheel_separation in m).
-WHEEL_RADIUS = 0.11
+WHEEL_RADIUS = 0.1155  # calibrated 2027-01-02: 2.00 m driven, 1.905 m with 0.11
 WHEEL_SEPARATION = 0.41
 # ODrive firmware 0.5.x reporta giri (turns), non conteggi: 1 giro per rivoluzione.
 COUNTS_PER_REV = 1.0

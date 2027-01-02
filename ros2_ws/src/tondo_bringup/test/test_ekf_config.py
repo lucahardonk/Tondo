@@ -22,7 +22,7 @@ class EkfConfigTest(unittest.TestCase):
         self.assertEqual(params['imu0'], '/imu/data')
         self.assertEqual(
             [i for i, enabled in enumerate(params['imu0_config']) if enabled],
-            [11, 12, 13],
+            [11],
         )
         self.assertEqual(
             [i for i, enabled in enumerate(params['odom0_config']) if enabled],
@@ -30,7 +30,6 @@ class EkfConfigTest(unittest.TestCase):
         )
         self.assertEqual(params['frequency'], 100.0)
         self.assertTrue(params['predict_to_current_time'])
-        self.assertTrue(params['imu0_remove_gravitational_acceleration'])
 
     def test_compose_ekf_is_profile_only(self):
         compose = yaml.safe_load((ROOT / 'docker' / 'compose.yaml').read_text())

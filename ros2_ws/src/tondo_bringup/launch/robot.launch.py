@@ -35,7 +35,7 @@ def generate_launch_description():
         DeclareLaunchArgument('kinect_device_index', default_value='0'),
         DeclareLaunchArgument('enable_kinect', default_value='false'),
         DeclareLaunchArgument('enable_rviz', default_value='false'),
-        DeclareLaunchArgument('wheel_radius', default_value='0.11'),
+        DeclareLaunchArgument('wheel_radius', default_value='0.1155'),
         DeclareLaunchArgument('wheel_separation', default_value='0.41'),
         # ODrive firmware 0.5.x reports turns: 1 turn per revolution.
         DeclareLaunchArgument('counts_per_rev', default_value='1.0'),

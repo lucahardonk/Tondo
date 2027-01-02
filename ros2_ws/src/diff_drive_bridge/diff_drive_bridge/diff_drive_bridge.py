@@ -23,7 +23,7 @@ from tf_transformations import quaternion_from_euler
 class DiffDriveBridge(Node):
     def __init__(self):
         super().__init__('diff_drive_bridge')
-        self.declare_parameter('wheel_radius', 0.11)
+        self.declare_parameter('wheel_radius', 0.1155)
         self.declare_parameter('wheel_separation', 0.41)
         self.declare_parameter('odom_frame_id', 'odom')
         self.declare_parameter('base_frame_id', 'base_footprint')
