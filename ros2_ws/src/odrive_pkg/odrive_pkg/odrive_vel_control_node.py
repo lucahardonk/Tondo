@@ -44,7 +44,7 @@ class ODriveVelocityController(Node):
         self.declare_parameter('vel_gain', -1.0)
         self.declare_parameter('vel_integrator_gain', -1.0)
         self.declare_parameter('vel_ramp_rate', -1.0)
-        self.declare_parameter('wheel_radius', 0.11)
+        self.declare_parameter('wheel_radius', 0.1155)
         self.declare_parameter('max_wheel_velocity', 20.0)
         self.declare_parameter('counts_per_rev', DEFAULT_COUNTS_PER_REV)
         self.declare_parameter('left_wheel/direction', 1.0)

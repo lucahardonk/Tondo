@@ -1,0 +1,37 @@
+ekf_filter_node:
+  ros__parameters:
+    # 2D classico: ruote per vx, vy; IMU solo giroscopio Z per vyaw.
+    # EKF 100 Hz (predizione all ora attuale); input: odometria ruote 50 Hz, IMU 100 Hz.
+    frequency: 100.0
+    sensor_timeout: 0.5
+    two_d_mode: true
+    publish_tf: true
+    publish_acceleration: false
+    predict_to_current_time: true
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom
+    map_frame: map
+
+    odom0: /odom
+    # vyaw solo dal giroscopio IMU (le ruote slittano in rotazione)
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_nodelay: true
+
+    imu0: /imu/data
+    # Solo velocita angolare Z. Accelerazioni tolte (2027-01-02): il bias residuo
+    # dopo la rimozione della gravita faceva scivolare il filtro da fermo (~3 cm/s).
+    # Niente yaw AHRS (magnetometro disturbato indoor): lo corregge AMCL col laser.
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    # 50 messaggi = 0,5 s a 100 Hz.
+    imu0_queue_size: 50
+    imu0_nodelay: true

@@ -23,7 +23,7 @@ from tf_transformations import quaternion_from_euler
 class DiffDriveBridge(Node):
     def __init__(self):
         super().__init__('diff_drive_bridge')
-        self.declare_parameter('wheel_radius', 0.11)
+        self.declare_parameter('wheel_radius', 0.1155)
         self.declare_parameter('wheel_separation', 0.41)
         self.declare_parameter('odom_frame_id', 'odom')
         self.declare_parameter('base_frame_id', 'base_footprint')
@@ -33,6 +33,7 @@ class DiffDriveBridge(Node):
         self.declare_parameter('base_offset_x', 0.0)
         self.declare_parameter('rate', 50.0)
         self.declare_parameter('command_publish_rate', 20.0)
+        self.declare_parameter('publish_odom_tf', True)
         self.declare_parameter('command_timeout', 0.5)
 
         self.wheel_radius = float(self.get_parameter('wheel_radius').value)
@@ -40,6 +41,7 @@ class DiffDriveBridge(Node):
         self.odom_frame_id = self.get_parameter('odom_frame_id').value
         self.base_frame_id = self.get_parameter('base_frame_id').value
         self.base_offset_x = float(self.get_parameter('base_offset_x').value)
+        self.publish_odom_tf = bool(self.get_parameter('publish_odom_tf').value)
         self.command_timeout = float(self.get_parameter('command_timeout').value)
         rate = float(self.get_parameter('rate').value)
         if self.wheel_radius <= 0 or self.wheel_separation <= 0 or rate <= 0:
@@ -224,8 +226,14 @@ class DiffDriveBridge(Node):
         odom.twist.twist.linear.x = distance_center / dt
         odom.twist.twist.angular.z = delta_theta / dt
         odom.twist.twist.linear.y = self.base_offset_x * delta_theta / dt
+        # Nonzero initial variances for sensor fusion; tune on the robot.
+        for index, value in enumerate((0.01, 0.01, 1e6, 1e6, 1e6, 0.01)):
+            odom.pose.covariance[index * 7] = value
+        for index, value in enumerate((0.01, 0.01, 1e6, 1e6, 1e6, 0.04)):
+            odom.twist.covariance[index * 7] = value
         self.odom_pub.publish(odom)
-        self.publish_tf(current_time)
+        if self.publish_odom_tf:
+            self.publish_tf(current_time)
 
     def destroy_node(self):
         try:

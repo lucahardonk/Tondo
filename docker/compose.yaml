@@ -1,6 +1,6 @@
 # Tondo robot v3 — modular Docker Compose stack.
 #
-# Profiles: drive lidar kinect nav map3d mapping3d voice dev dock_tag imu
+# Profiles: drive lidar kinect nav ekf map3d mapping3d voice dev dock_tag imu
 #   docker compose --profile drive --profile lidar up -d
 #   docker/tondo.sh up [profiles...] wraps the everyday commands.
 #
@@ -54,7 +54,7 @@ services:
       -p vel_ramp_rate:=16.0
       -p vel_gain:=30.0
       -p vel_integrator_gain:=150.0
-      -p wheel_radius:=0.11
+      -p wheel_radius:=0.1155
       -p battery_publish_rate:=1.0
       -p encoder_publish_rate:=50.0
       -p temperature_publish_rate:=1.0
@@ -65,11 +65,12 @@ services:
     image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
     command: >-
       ros2 run diff_drive_bridge diff_drive_bridge --ros-args
-      -p wheel_radius:=0.11
+      -p wheel_radius:=0.1155
       -p wheel_separation:=0.41
       -p base_offset_x:=0.0
       -p rate:=50.0
       -p command_publish_rate:=20.0
+      -p publish_odom_tf:=${PUBLISH_ODOM_TF:-true}
 
   twist_mux:
     <<: *x-common
@@ -81,6 +82,7 @@ services:
       -p nav_topic:=/cmd_vel/nav
       -p output_topic:=/diff_drive_controller/cmd_vel
       -p enable_topic:=/teleop/enable
+      -p panic_topic:=/teleop/panic
 
   joystick:
     <<: *x-common
@@ -144,6 +146,20 @@ services:
       - "${AUDIO_GID:-29}"
       - "${VIDEO_GID:-44}"
     command: ros2 launch tondo_kinect_v1 kinect_v1.launch.py device_index:=${TONDO_KINECT_DEVICE_INDEX:-0}
+
+  # --- sensor fusion -------------------------------------------------------
+  ekf:
+    <<: *x-common
+    image: tondo-base:${TONDO_IMAGE_TAG:-jazzy}
+    profiles: [ekf]
+    volumes:
+      - ../ros2_ws/src/tondo_bringup/config/ekf.yaml:/config/ekf.yaml:ro
+      - ../ros2_ws/src/tondo_bringup/launch/ekf.launch.py:/opt/tondo/ekf.launch.py:ro
+    command: >-
+      ros2 launch /opt/tondo/ekf.launch.py
+      params_file:=/config/ekf.yaml
+    # Richiede anche il ramo IMU: il servizio driver non e incluso qui.
+    # Con EKF attivo solo questo servizio pubblica odom -> base_footprint.
 
   # --- navigation ----------------------------------------------------------
   slam:

@@ -77,7 +77,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
-        Value: /kinect/depth/points
+        Value: /kinect/depth/points_viz
       Use Fixed Frame: true
       Value: true
     - Alpha: 1
@@ -125,7 +125,7 @@ Visualization Manager:
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Best Effort
-        Value: /kinect/rgb/image_raw
+        Value: /kinect/rgb/image_raw/compressed
       Value: true
     - Alpha: 0.7
       Class: rviz_default_plugins/Map

@@ -10,12 +10,23 @@
     depth_frame_id: camera_depth_optical_frame
     enable_rgb: true
     enable_depth: true
+
+    # The full point cloud is only computed/published when a local consumer
+    # subscribes. Remote RViz over Wi-Fi uses the light topics below instead.
     enable_pointcloud: true
     pointcloud_frame_id: camera_depth_optical_frame
 
     # --- motor + LED (045e:02b0) ---
     enable_tilt_led: true
     state_publish_rate: 10.0
+
+    # Light topics for remote viewers (see docs/kinect-split-viz.md).
+    enable_viz_cloud: true
+    viz_decimation: 2      # every 2nd pixel per axis on the image grid
+    viz_max_points: 20000  # keep the K points nearest to the camera (~320 KB/msg); 0 keeps all
+    viz_rate: 2.0          # Hz
+    enable_viz_rgb: true
+    viz_rgb_rate: 5.0      # Hz JPEG on /kinect/rgb/image_raw/compressed
 
     # --- dynamic camera tilt TF (real accelerometer/encoder feedback) ---
     # fused uses filtered accelerometer pitch, falling back to the motor encoder.

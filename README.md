@@ -71,15 +71,8 @@ cp .env.example .env
 
 ### 3. Build and launch the stack
 ```bash
-# Ricostruisce l'immagine con tutti i pacchetti di ros2_ws/src installati.
-# Dopo ogni modifica ai pacchetti ROS, rieseguire questo comando: niente docker cp.
-./docker/tondo.sh build drive lidar kinect nav mapping3d
-
-# Ricreare i container con le nuove immagini (scegliere i profili abituali).
-./docker/tondo.sh up drive lidar kinect nav
-
-# Solo tondo-base, con tag temporaneo per un test:
-docker build -f docker/base/Dockerfile -t tondo-base:image-bake-test .
+# Build base + Kinect images for the profiles you need
+./docker/tondo.sh build drive lidar kinect nav
 
 # Start default core stack (drive + lidar)
 ./docker/tondo.sh up
@@ -106,32 +99,49 @@ Managed via `docker/compose.yaml` and `./docker/tondo.sh`:
 | `lidar` | Slamtec RPLIDAR driver (`/dev/rplidar`) |
 | `kinect` | Custom `tondo_kinect_v1` container (`libfreenect` + PortAudio) |
 | `nav` | `tondo_bringup` SLAM Toolbox + Nav2 tuned for Raspberry Pi 5 |
+| `ekf` | Optional 2D IMU EKF (`robot_localization`) fusing wheel odom at 50 Hz + IMU yaw rate |
 | `voice` | Audio / voice I/O container hook |
 | `dev` | Interactive ROS 2 Jazzy development shell with mounted `ros2_ws/src` |
 
-### Bind mount mantenuti
+### Baked ROS workspace
 
-I container normali usano i pacchetti ROS compilati in tondo-base sotto /ros2_ws;
-l'entrypoint carica /ros2_ws/install/setup.bash. Dopo le modifiche ricostruire
-l'immagine e ricreare i container. tondo-kinect e tondo-rtabmap derivano da
-tondo-base e vanno ricostruiti dopo la base; includere i profili kinect e
-mapping3d nel comando di build.
+The base image builds and installs every package in `ros2_ws/src`; the entrypoint sources `/ros2_ws/install/setup.bash` and fails if it is missing. Building tondo-base first, then tondo-kinect and tondo-rtabmap, rebuilds all images:
 
-Restano questi bind mount intenzionali:
+```bash
+./docker/tondo.sh build drive lidar kinect nav mapping3d
+```
 
-- joystick: /dev/input e /run/udev per controller e riconnessione Bluetooth.
-- odrive e kinect: /dev/bus/usb; kinect e voice: /dev/snd.
-- slam_localization, amcl_localization e map3d: mappe; rtabmap: database persistente.
-- amcl_localization: ros2_ws/src/tondo_bringup/config/nav2_params.yaml, per modificare
-  la configurazione senza ricostruire l'immagine.
-- apriltag: docker/apriltag e docker/apriltag/prefix, con script, configurazione e
-  binari separati.
-- dev: ros2_ws/src scrivibile, solo per sviluppo interattivo.
+After any code change, rebuild the images and recreate the containers; no `docker cp` is needed. This also applies to **IMU and charger**: previously a container restart picked up their mounted source code, but now those code changes require an image rebuild and container recreation. The joystick runs the installed module `joystick_pkg.joy_supervisor`.
 
-Il joystick usa il modulo joystick_pkg.joy_supervisor installato nell'immagine:
-dopo una sua modifica ricostruire l'immagine.
+Intentional mounts remain: joystick `/dev/input` and `/run/udev`; device access for odrive, kinect, voice, IMU and charger; maps and the RTAB-Map database; EKF config and launch file; AMCL `nav2_params.yaml`; AprilTag `docker/apriltag` and `docker/apriltag/prefix`; and the writable `ros2_ws/src` mount for the `dev` profile only.
 
-Prima del deploy integrare le modifiche non committate presenti sul robot.
+### 🧭 Optional EKF (IMU + wheel odometry)
+
+With the `ekf` profile, `robot_localization` runs an Extended Kalman Filter at 100 Hz
+(`predict_to_current_time`), in the classic 2D setup: wheel odometry (`/odom`) for vx, vy
+and the IMU gyro z (`/imu/data`) for vyaw. When the EKF is enabled, `diff_drive_bridge`
+stops publishing the `odom -> base_footprint` TF (param `publish_odom_tf`, set to `false`
+by `docker/tondo.sh` when the `ekf` profile is active).
+
+```bash
+./docker/tondo.sh up drive imu ekf
+```
+
+| Parameter | Default | Note |
+| --- | --- | --- |
+| `publish_odom_tf` | `true` | `false` when EKF publishes the odom TF |
+| `odom_frame` / `base_frame` | `odom` / `base_footprint` | same frames as without EKF |
+| `frequency` | `100.0` | with `predict_to_current_time`, no RViz extrapolation errors |
+| `two_d_mode` | `true` | planar robot |
+
+#### Calibrazione 2027-01-02 — ruote, IMU e AMCL tarati su prove reali
+
+| Cosa | Valore | Perché |
+| --- | --- | --- |
+| Raggio ruota | 0.1155 m (era 0.11) | 2.00 m misurati: 1.905 m con 0.11, 2.004 m con 0.1155 |
+| IMU in EKF | solo gyro z, covarianza 1e-4 | fermo per 30 s: gyro z 0 esatto; le accelerazioni davano ~3 cm/s di deriva da fermo, tolte |
+| Yaw | niente yaw AHRS né yaw ruote | lo yaw AHRS viene dal magnetometro, disturbato in casa; gyro 359.5° su giro da 360° |
+| AMCL | alpha1-4 0.05, update 0.10 m / 0.10 rad, sigma_hit 0.1, z_hit 0.8, z_rand 0.2, max_beams 120, resample 2 | su 2 m AMCL vede 1.86 m (prima 1.23), salti max 8 cm (prima 16); update a 0.05 non migliora, il limite è la mappa |
 
 ---
 
@@ -234,7 +244,11 @@ Il servizio `charger` (profilo `charger`) non ricostruisce l'immagine: il pacche
 - [ ] Test the speaker (audio output on the robot).
 - [ ] IMU barometer: use /imu/pressure (Pa) to estimate which floor the robot is on (reference pressure per floor, drift compensation); later.
 - [ ] IMU improvements (redearch review): gyro bias calibration at startup + zero-velocity update when still; publish /imu/data_raw (no orientation); /diagnostics (rate, checksum errors, reconnects, bias); timestamp on receipt minus fixed latency; REP-103 axis check (flat acc z +9.8, CCW gyro z > 0, nose down acc x > 0) and board quaternion convention.
-- [ ] EKF: also fuse IMU linear accelerations (ax, ay, gravity removed, on/off param) besides yaw rate; needs real imu_link pose, axis check and bias calibration; tune covariances (IMU vyaw ~1e-4, wheel vyaw 0.01-0.05).
+- [x] EKF accelerations (2027-01-02): tried ax/ay, removed (about 3 cm/s creep at rest: ax bias 0.33 m/s^2 from 1.9 deg IMU pitch); gyro covariance set to 1e-4.
+- [ ] Laser odometry: rf2o_laser_odometry fusing vx and vyaw into the local EKF as a third source, no TF (proposal: [docs/laser-odometry-rf2o.md](docs/laser-odometry-rf2o.md)).
+- [ ] AMCL: remaining error (1.86 m seen on 2.03 m, jumps up to 8 cm on the way back) is the map; remap the room with the calibrated odometry and retest.
+- [ ] Lidar keeps spinning after shutdown (USB power stays on): enable NUC BIOS "Deep S4/S5" (Power > Secondary Power Settings).
+- [ ] docker-rplidar-1 does not restart after a shutdown (Exited 137, unless-stopped counts the shutdown stop as a manual stop): fix the restart policy or start order.
 - [ ] ODrive idle/closed-loop services (deployed 2027-01-01, Luca to test): /odrive/idle keeps the motors idle and USB connected (/detach_odrive is an alias), /odrive/closed_loop re-enables them, latched /odrive/state reports closed_loop, idle or disconnected; copied into docker-odrive-1, include in next image rebuild.
 
 > **TODO (Luca, richiede root):** creare il symlink `/dev/tondo_arduino`. Regola di esempio: `SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="tondo_arduino", GROUP="dialout", MODE="0660"`.
