@@ -10,7 +10,7 @@ Split pipeline (2027-01): RGB capture/publish runs in its own thread so a slow
 DDS send on the full point cloud (remote RViz over Wi-Fi) never blocks RGB,
 sharpen, or AprilTag. The full cloud is computed/published only when it has
 subscribers; RViz gets light topics instead:
-  /kinect/depth/points_viz          decimated cloud (1/8 per axis) @ 2 Hz
+  /kinect/depth/points_viz          1/2 grid, K nearest points @ 2 Hz
   /kinect/rgb/image_raw/compressed  JPEG via cv2.imencode @ 5 Hz
 """
 
@@ -42,6 +42,7 @@ from tondo_kinect_v1.freenect_driver import (
 )
 from tondo_kinect_v1.pointcloud import (
     decimate_cloud,
+    rgbd_to_viz_arrays,
     packed_rgb_float,
     rgbd_to_arrays,
 )
@@ -100,7 +101,8 @@ class KinectV1Node(Node):
         self.declare_parameter('tilt_joint_sign', -1.0)
         self.declare_parameter('tilt_joint_limit', 0.55)
         # --- split-viz (light topics for remote RViz over Wi-Fi) ---
-        self.declare_parameter('viz_decimation', 8)
+        self.declare_parameter('viz_decimation', 2)
+        self.declare_parameter('viz_max_points', 20000)
         self.declare_parameter('viz_rate', 2.0)
         self.declare_parameter('viz_rgb_rate', 5.0)
         self.declare_parameter('enable_viz_cloud', True)
@@ -120,6 +122,7 @@ class KinectV1Node(Node):
         self._pointcloud_frame_id = str(self.get_parameter('pointcloud_frame_id').value)
 
         self._viz_decimation = max(1, int(self.get_parameter('viz_decimation').value))
+        self._viz_max_points = int(self.get_parameter('viz_max_points').value)
         viz_rate = float(self.get_parameter('viz_rate').value)
         self._viz_period = 1.0 / viz_rate if viz_rate > 0.0 else 0.0
         viz_rgb_rate = float(self.get_parameter('viz_rgb_rate').value)
@@ -352,12 +355,10 @@ class KinectV1Node(Node):
         try:
             rgb_raw, _ = rgb_frame
             depth_raw, depth_stamp = depth_frame
-            xyz, colors = rgbd_to_arrays(
+            xyz_d, colors_d = rgbd_to_viz_arrays(
                 rgb_raw, depth_raw, DEFAULT_WIDTH, DEFAULT_HEIGHT,
-            )
-            xyz_d, colors_d = decimate_cloud(
-                xyz, colors, DEFAULT_WIDTH, DEFAULT_HEIGHT,
                 stride=int(self._viz_decimation),
+                max_points=self._viz_max_points,
             )
             packed_d = packed_rgb_float(colors_d)
             vertices = np.empty((xyz_d.shape[0], 4), dtype=np.float32)
@@ -392,6 +393,8 @@ class KinectV1Node(Node):
             raw, stamp = rgb_frame
             img = np.frombuffer(raw, dtype=np.uint8).reshape(
                 DEFAULT_HEIGHT, DEFAULT_WIDTH, 3)
+            # Kinect gives RGB, OpenCV encodes BGR: convert so colors are right.
+            img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
             ok, buf = cv2.imencode('.jpg', img,
                                    [cv2.IMWRITE_JPEG_QUALITY, 80])
             if not ok:
@@ -399,7 +402,7 @@ class KinectV1Node(Node):
             msg = CompressedImage()
             msg.header.frame_id = self._rgb_frame_id
             msg.header.stamp = stamp
-            msg.format = 'jpeg'
+            msg.format = 'rgb8; jpeg compressed bgr8'
             msg.data = buf.tobytes()
             self._viz_rgb_pub.publish(msg)
         except ImportError:

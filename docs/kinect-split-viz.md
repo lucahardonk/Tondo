@@ -19,14 +19,15 @@ The remote viewer gets **light topics** only.
 | `/kinect/rgb/image_raw` | Full RGB 640x480 | 15 Hz | Onboard (april tag, sharpen) |
 | `/kinect/depth/image_raw` | Full depth | 15 Hz | Onboard |
 | `/kinect/depth/points` | Full coloured cloud | on subscriber | Onboard (map3d) |
-| `/kinect/depth/points_viz` | Decimated cloud (1/8 per axis) | 2 Hz | Remote RViz |
+| `/kinect/depth/points_viz` | Light cloud: 1 pixel every 2 per axis, then the K=20000 points nearest to the camera | 2 Hz | Remote RViz |
 | `/kinect/rgb/image_raw/compressed` | JPEG (cv2.imencode) | 5 Hz | Remote RViz |
 
 ## Parameters (`config/kinect_v1.yaml`)
 
 | Param | Default | Meaning |
 |---|---|---|
-| `viz_decimation` | 8 | Every 8th point per axis (~1/64 of points) |
+| `viz_decimation` | 2 | Grid step in pixels per axis, applied on the image before projecting |
+| `viz_max_points` | 20000 | Keep the K points nearest to the camera (~320 KB/msg, ~0.6 MB/s at 2 Hz); 0 keeps all |
 | `viz_rate` | 2.0 | Hz, decimated cloud publish rate |
 | `viz_rgb_rate` | 5.0 | Hz, compressed RGB rate |
 | `enable_viz_cloud` | true | Enable `points_viz` |
@@ -39,7 +40,7 @@ The remote viewer gets **light topics** only.
    It publishes full-res RGB/depth immediately and caches the latest pair.
 2. **Timer** publishes the full point cloud only when `/kinect/depth/points`
    has subscribers (`get_subscription_count()`).
-3. **Viz thread** publishes `points_viz` (decimated) at `viz_rate` and
+3. **Viz thread** publishes `points_viz` (grid-sampled, K nearest) at `viz_rate` and
    compressed RGB at `viz_rgb_rate`, each only when subscribed.
 4. Depth image and accel topics are also skipped when unsubscribed.
 
@@ -52,7 +53,7 @@ AprilTag.
 Updated to use the light topics:
 
 - `docker/rviz/mapping3d.rviz`: PointCloud2 -> `/kinect/depth/points_viz`,
-  Image -> `/kinect/rgb/image_raw/compressed` (Transport Hint: compressed)
+  Image -> `/kinect/rgb/image_raw/compressed`
 - `docker/rviz/tondo_mapping.rviz`: same changes
 
 ## map3d
@@ -98,3 +99,18 @@ Expected onboard rates (unchanged from the measured baseline):
 ros2 topic hz /kinect/rgb/image_raw            # ~14.4 Hz
 ros2 topic hz /kinect/depth/points             # ~8.3 Hz (only if subscribed)
 ```
+
+## Tested on the robot (2027-01-02) — light topics keep onboard rates, full cloud does not
+
+| RViz on the NUC shows | RGB / sharp / AprilTag |
+|---|---|
+| nothing (RViz closed) | 14.9 Hz (old code: RGB 14.4, tag 9.5) |
+| full `/kinect/depth/points` | **3.5 Hz**: never display the full cloud over Wi-Fi |
+| `points_viz` + raw `image_raw` | 13.9 Hz |
+| `points_viz` + `image_raw/compressed` | 14.9 Hz |
+
+**RViz on Jazzy, how to see the JPEG.** There is no Transport Hint field: type the
+topic `/kinect/rgb/image_raw/compressed` by hand (it is not in the dropdown), RViz
+picks the transport from the suffix. Set Reliability Policy to `Best Effort`
+(the publisher is best effort). The RViz image needs `ros-jazzy-image-transport-plugins`.
+The JPEG is encoded from RGB converted to BGR, format `rgb8; jpeg compressed bgr8`.

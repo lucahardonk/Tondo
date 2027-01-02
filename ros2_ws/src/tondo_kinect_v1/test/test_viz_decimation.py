@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, 'src/tondo_kinect_v1')
-from tondo_kinect_v1.pointcloud import decimate_cloud, packed_rgb_float, rgbd_to_arrays
+from tondo_kinect_v1.pointcloud import decimate_cloud, packed_rgb_float, rgbd_to_arrays, rgbd_to_viz_arrays
 
 
 class TestDecimation(unittest.TestCase):
@@ -53,6 +53,20 @@ class TestDecimation(unittest.TestCase):
         ratio = xyz_d.shape[0] / full_n
         self.assertLess(ratio, 0.05, f'decimation ratio {ratio} too high')
         self.assertGreater(ratio, 0.003, f'decimation ratio {ratio} too low')
+
+    def test_viz_grid_and_k_nearest(self):
+        """Grid stride 2 keeps 1/4 of pixels; K nearest are kept."""
+        rgb_raw, _ = self._make_frames()
+        depth_mm = np.full((48, 64), 3000, dtype=np.uint16)
+        depth_mm[:, :32] = 1000
+        xyz, colors = rgbd_to_viz_arrays(rgb_raw, depth_mm.tobytes(), 64, 48,
+                                         stride=2, max_points=0)
+        self.assertEqual(xyz.shape[0], 24 * 32)
+        xyz, colors = rgbd_to_viz_arrays(rgb_raw, depth_mm.tobytes(), 64, 48,
+                                         stride=2, max_points=100)
+        self.assertEqual(xyz.shape[0], 100)
+        self.assertEqual(colors.shape[0], 100)
+        self.assertTrue(np.allclose(xyz[:, 2], 1.0))
 
 
 if __name__ == '__main__':

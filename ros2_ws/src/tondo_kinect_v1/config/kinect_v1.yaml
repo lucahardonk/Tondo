@@ -22,7 +22,8 @@
 
     # Light topics for remote viewers (see docs/kinect-split-viz.md).
     enable_viz_cloud: true
-    viz_decimation: 8      # every 8th point per axis (~1/64 of the points)
+    viz_decimation: 2      # every 2nd pixel per axis on the image grid
+    viz_max_points: 20000  # keep the K points nearest to the camera (~320 KB/msg); 0 keeps all
     viz_rate: 2.0          # Hz
     enable_viz_rgb: true
     viz_rgb_rate: 5.0      # Hz JPEG on /kinect/rgb/image_raw/compressed
